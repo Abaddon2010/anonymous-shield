@@ -29,13 +29,10 @@ internet provider and approximate location. Tor passes your traffic through
 three computers around the world, so the site sees the last one's address
 instead of yours.
 
-```mermaid
-flowchart LR
-    APPS["🧑 Your browser<br/>and apps"] -->|"sent through Tor"| APP["🧅 Anonymous<br/>Shield"]
-    APP --> TOR["🔀 Tor network<br/>3 relays"]
-    TOR --> NET["🌍 Websites<br/>see Tor's IP,<br/>not yours"]
-    APPS -.->|"tries to skip Tor"| FW["🧱 Kill-switch on:<br/>blocked"]
-```
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/images/how-it-works-mobile.svg">
+  <img src="docs/images/how-it-works.svg" width="100%" alt="Your browser and apps go through Anonymous Shield and three Tor relays, so websites see Tor's IP instead of yours. When the kill-switch is on, programs that try to skip Tor are blocked.">
+</picture>
 
 ### Getting started
 
