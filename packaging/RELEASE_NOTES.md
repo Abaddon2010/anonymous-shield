@@ -1,31 +1,31 @@
-**Atualização de segurança recomendada para todos.** Na 1.8.5 e anteriores, a tela podia mostrar uma proteção que não estava ativa.
+**Security update recommended for everyone.** In 1.8.5 and earlier, the screen could show protection that wasn't active.
 
-## Proteção
-- O kill-switch agora bloqueia de verdade no firewall.
-- Se o Tor cair com a proteção ligada, a internet **continua bloqueada** até ele voltar ou você clicar em "Restaurar internet".
-- A tela mostra só o que o sistema confirma e avisa se algo mudar.
-- Pontes ou proxy inválidos impedem a conexão, em vez de conectar direto.
-- Evitar os países dos "Olhos" (5/9/14) voltou a funcionar.
+## Protection
+- The kill-switch now really blocks traffic at the firewall.
+- If Tor drops while protection is on, the internet **stays blocked** until Tor comes back or you click "Restore internet".
+- The screen shows only what the system confirms and warns you if something changes.
+- Invalid bridges or proxies stop the connection instead of connecting directly.
+- Avoiding the "Eyes" countries (5/9/14) works again.
 
-## Contas
-- Trocar a senha não tranca mais o perfil. Se o seu ficou trancado, entre com a senha **nova**.
-- A senha de coação pode ser configurada, e excluir um perfil apaga o cofre.
+## Accounts
+- Changing the password no longer locks you out of the profile. If yours got locked, sign in with the **new** password.
+- The duress password can be configured, and deleting a profile erases its vault.
 
 ## Tor
-- Windows: Tor 0.4.9.12 → **0.4.9.18**, com a assinatura oficial conferida. No Linux, o app usa o Tor do sistema.
+- Windows: Tor 0.4.9.12 → **0.4.9.18**, with the official signature verified. On Linux, the app uses the system's Tor.
 
 ## Interface
-- Menu lateral novo, com ícones próprios, itens alinhados e reordenação mais clara.
+- New side menu, with its own icons, aligned items and clearer reordering.
 
-## Limites conhecidos
-- Windows: programas que já têm permissão própria de saída no firewall ainda podem escapar do bloqueio.
-- Pontes snowflake e webtunnel não funcionam com o firewall ligado.
-- Discord, Telegram e outros apps podem ignorar o Tor; o app pede confirmação antes de abri-los sem firewall.
-- Para navegar com anonimato, prefira o [Tor Browser](https://www.torproject.org/download/).
+## Known limitations
+- Windows: programs that already have their own outbound permission in the firewall can still escape the block.
+- snowflake and webtunnel bridges don't work with the firewall on.
+- Discord, Telegram and other apps may ignore Tor; the app asks for confirmation before opening them without the firewall.
+- For anonymous browsing, prefer [Tor Browser](https://www.torproject.org/download/).
 
-## Arquivos
-- Windows: `AnonymousShield-Setup-1.9.0.exe` (instalador) ou `AnonymousShield.exe` (portátil).
+## Files
+- Windows: `AnonymousShield-Setup-1.9.0.exe` (installer) or `AnonymousShield.exe` (portable).
 - Linux (Debian/Ubuntu): `anonymous-shield_1.9.0_amd64.deb`.
-- `SHA256SUMS.txt` confere os downloads.
+- `SHA256SUMS.txt` verifies the downloads.
 
-Lista completa no [changelog](https://github.com/Abaddon2010/anonymous-shield/blob/v1.9.0/anonymous-shield/CHANGELOG.md). Licença dupla Apache-2.0 / GPL-3.0.
+Full list in the [changelog](https://github.com/Abaddon2010/anonymous-shield/blob/master/anonymous-shield/CHANGELOG.md). Dual-licensed under Apache-2.0 / GPL-3.0.
