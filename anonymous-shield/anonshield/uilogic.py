@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QVBo
 from . import __version__
 from . import sysprotect
 from .config import AppEntry, SysProxy
+from .navicons import sem_simbolo
 from .torctl import TorThread, TorWorker
 
 
@@ -76,6 +77,7 @@ class UiLogic:
         self.stack.setCurrentIndex(self._page_idx[pid])
         for k, b in self.side_btns.items():
             b.setChecked(k == pid)
+        self.nav_scroll.ensureWidgetVisible(self.side_btns[pid], 0, 8)
         if pid == "vpn":
             try:
                 self._vpn_refresh()
@@ -104,13 +106,10 @@ class UiLogic:
     def apply_theme(self) -> None:
         from .gui import DARK_QSS, LIGHT_QSS
         self.setStyleSheet(LIGHT_QSS if self.cfg.theme == "light" else DARK_QSS)
+        self._nav_apply_theme()
 
     def refresh_texts(self) -> None:
         T = self.tr
-        collapsed = self.sidebar.isHidden()
-        icons = {"dashboard": "▦", "home": "🌐", "total": "🛡", "apps": "🗂",
-                 "bridges": "⬡", "proxy": "⇄", "dns": "🛡", "vpn": "🔒",
-                 "scan": "◉", "logs": "🖥", "diag": "⟡", "update": "⟳", "about": "ⓘ"}
         names = {"dashboard": "dash_nav", "home": "tab_local", "total": "tab_total",
                  "apps": "tab_apps", "bridges": "tab_bridges", "proxy": "tab_upstream",
                  "dns": "tab_dns", "vpn": "tab_vpn", "scan": "tab_scan",
@@ -121,10 +120,8 @@ class UiLogic:
             nm = T(key)
             if pid == "home":
                 nm = "Tor"
-            ico = icons.get(pid, "•")
-            # i18n já pode trazer o emoji (ex. "🛡 Total"): não duplicar.
-            txt = nm if nm.startswith(ico) else f"{ico}  {nm}"
-            btn.setText(ico if collapsed else txt)
+            # i18n pode trazer emoji (ex. "🛡 Total"); aqui o ícone é desenhado.
+            btn.setText(sem_simbolo(nm))
             tip = T(f"tip_{pid}")
             if tip != f"tip_{pid}":
                 btn.setToolTip(tip)
@@ -134,13 +131,21 @@ class UiLogic:
             lbl = getattr(self, "nav_section_labels", {}).get(raw)
             if lbl is not None:
                 lbl.setText(T(key).upper() if T(key) != key else raw.replace("sec_", "").upper())
-        self.btn_theme.setText(
-            ("☀" if collapsed else f"☀  {T('theme_light')}") if self.cfg.theme != "light"
-            else ("🌙" if collapsed else f"🌙  {T('theme_dark')}"))
-        self.btn_quit.setText("⏻" if collapsed else T("menu_quit"))
+                # espaço entre letras só em escrita com maiúsculas: no árabe
+                # (letras ligadas) e no hindi ele quebra a palavra
+                css = "" if lbl.text().isupper() else "letter-spacing: 0px;"
+                if lbl.styleSheet() != css:
+                    lbl.setStyleSheet(css)
+        claro = self.cfg.theme == "light"
+        self.btn_theme.setText(sem_simbolo(T("theme_dark" if claro else "theme_light")))
+        self.btn_theme.set_icone("escuro" if claro else "claro")
+        self.btn_quit.setText(sem_simbolo(T("menu_quit")))
         try:
             self.btn_nav_edit.setChecked(self._nav_edit)
-            self.btn_nav_edit.setText("✎" if collapsed else f"✎  {T('nav_organize')}")
+            self.btn_nav_edit.setText(sem_simbolo(T("nav_organize")))
+            self.btn_nav_edit.set_icone("concluir" if self._nav_edit else "organizar")
+            self.btn_nav_reset.setVisible(self._nav_edit)
+            self.btn_nav_reset.setAccessibleName(T("nav_reset"))
             self.btn_nav_reset.setToolTip(T("nav_reset"))
         except (RuntimeError, AttributeError):
             pass
