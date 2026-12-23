@@ -29,6 +29,11 @@
 - Confirmação ao abrir apps que podem ignorar o Tor.
 - "Apagar dados do Tor", verificar status, DNSCrypt e scanner voltam a funcionar.
 
+### Interface
+- Menu lateral redesenhado: ícones de linha, rótulos alinhados, barra de rolagem
+  fina e foco do teclado visível. Todas as páginas cabem em janelas menores.
+- O modo Organizar mostra alças e onde o item vai entrar.
+
 ### Atualizado
 - **Tor embutido 0.4.9.12 → 0.4.9.18** (Expert Bundle 16.0.4, assinatura oficial
   conferida), com lyrebird, conjure e GeoIP do mesmo pacote.

@@ -14,6 +14,9 @@
 ## Tor
 - Windows: Tor 0.4.9.12 → **0.4.9.18**, com a assinatura oficial conferida. No Linux, o app usa o Tor do sistema.
 
+## Interface
+- Menu lateral novo, com ícones próprios, itens alinhados e reordenação mais clara.
+
 ## Limites conhecidos
 - Windows: programas que já têm permissão própria de saída no firewall ainda podem escapar do bloqueio.
 - Pontes snowflake e webtunnel não funcionam com o firewall ligado.
