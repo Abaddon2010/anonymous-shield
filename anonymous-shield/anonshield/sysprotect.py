@@ -353,7 +353,7 @@ def firewall_block(extra_allow: str = "") -> None:
     import json
     import sys as _sys
     from . import vault as _vault
-    # O netsh recusa nomes curtos 8.3 (C:\\Users\\JOAODA~1\\...), comuns na pasta
+    # O netsh recusa nomes curtos 8.3 (C:\Users\JOAODA~1\...), comuns na pasta
     # temporária de onde o .exe roda: realpath devolve o caminho completo.
     allows = [os.path.realpath(e.strip())
               for e in [_sys.executable, *(extra_allow or "").split(";")] if e.strip()]

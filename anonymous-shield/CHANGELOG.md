@@ -11,6 +11,7 @@
 - Falha ou queda do Tor não remove mais proxy/firewall; a tela mostra só o que
   o sistema confirma e avisa se algo for desfeito por fora.
 - Fechar uma segunda janela não derruba a proteção da primeira.
+- Fechar o app conectado não deixa mais um aviso falso de queda do Tor na tela.
 - Linux: `gsettings` corrigido; bloqueio reconhecido sem root; guardas reais do
   Tor liberados; conexões diretas já abertas também são cortadas.
 

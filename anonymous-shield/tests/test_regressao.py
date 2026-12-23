@@ -393,6 +393,14 @@ def test_queda_do_tor_mantem_o_bloqueio(janela):
     assert w.sis.fw and w.sis.proxy and w.cfg.protect_total
 
 
+def test_fechar_o_app_nao_avisa_queda_do_tor(janela):
+    w = _conectada(janela)
+    w._worker.kill_tor = lambda tor=w._worker: setattr(tor, "vivo", False)
+    w.close()
+    w._monitor_tick()
+    assert not w.erros
+
+
 def test_falha_ao_trocar_identidade_nao_derruba_protecao(janela):
     w = _conectada(janela)
     w._total_toggled(True)

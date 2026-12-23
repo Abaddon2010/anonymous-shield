@@ -3272,9 +3272,13 @@ cert_refresh_delay = 240
         except Exception:
             pass
         try:
-            if self._worker:
-                self._worker.stop()
-                self._worker.kill_tor()
+            # Solta o worker antes: senão o vigia vê o Tor "cair", abre um
+            # aviso e o app fica vivo depois de fechado.
+            w, self._worker = self._worker, None
+            self.connected = self.connecting = False
+            if w:
+                w.stop()
+                w.kill_tor()
             self._dns_stop()
         except Exception:
             pass
