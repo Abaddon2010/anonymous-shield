@@ -6,6 +6,7 @@
 import os
 import sys
 
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from anonshield.config import AppConfig, app_dirs, set_data_dir
@@ -39,7 +40,6 @@ def _dialog_lang() -> str:
 def _app_icon() -> "QIcon | None":
     """Ícone caveira-cebola (funciona no fonte e no exe congelado)."""
     try:
-        from PyQt6.QtGui import QIcon
         if getattr(sys, "frozen", False):
             here = sys._MEIPASS  # type: ignore[attr-defined]
         else:
@@ -142,7 +142,14 @@ def main() -> int:
     if login.result_kind == "user":
         from anonshield.config import set_data_dir as _set
         _set(users_mod.user_dir(login.result_id))
-        cfg = AppConfig.load(login.result_pw)
+        try:
+            cfg = AppConfig.load(login.result_pw)
+        except vault_mod.VaultError as e:
+            from anonshield.i18n import t as _t
+            QMessageBox.critical(
+                None, "Anonymous Shield", _t(_dialog_lang(), "vault_open_fail")
+                .replace("{e}", str(e) or type(e).__name__))
+            return 1
         cfg.current_uid = login.result_id
         if getattr(login, "_lang", "") and login._lang != cfg.lang:
             cfg.lang = login._lang

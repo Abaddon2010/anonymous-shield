@@ -76,6 +76,15 @@ def app_dirs() -> tuple[str, str]:
         os.makedirs(cfg, exist_ok=True)
         os.makedirs(data, exist_ok=True)
         return cfg, data
+    return root_dirs()
+
+
+def root_dirs() -> tuple[str, str]:
+    """(config_dir, data_dir) da instalação, IGNORANDO o usuário logado.
+
+    É onde mora users.meta: depois do login `app_dirs()` aponta p/ a pasta
+    do usuário e não serve p/ achar o cadastro.
+    """
     if os.name == "nt":
         base = os.environ.get("APPDATA", os.path.expanduser("~"))
         cfg = os.path.join(base, "anonshield", "Anonymous Shield")
@@ -273,5 +282,5 @@ class AppConfig:
             _vault.encrypt_obj(self.to_dict(), self.password, cfg)
         else:
             path = os.path.join(cfg, "config.json")
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(self.to_dict(), f, ensure_ascii=False, indent=2)
+            _vault.atomic_write(
+                path, json.dumps(self.to_dict(), ensure_ascii=False, indent=2))

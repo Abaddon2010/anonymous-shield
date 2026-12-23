@@ -1,5 +1,35 @@
 # Changelog — Anonymous Shield
 
+## [Não lançado] — Proteção que falha fechada
+
+### Corrigido — proteção
+- Kill-switch passa a acionar o firewall (antes só salvava a opção).
+- Windows: bloqueio pela ação padrão de saída; "BlockAll" derrubava o próprio
+  Tor e nunca era apagada. A política anterior é salva e restaurada.
+- Falha ou queda do Tor não remove mais proxy/firewall; a tela mostra só o que
+  o sistema confirma e avisa se algo for desfeito por fora.
+- Fechar uma segunda janela não derruba a proteção da primeira.
+- Linux: `gsettings` corrigido; bloqueio reconhecido sem root; guardas reais do
+  Tor liberados; conexões diretas já abertas também são cortadas.
+
+### Corrigido — contas
+- Trocar a senha não tranca mais o perfil (perfis já trancados abrem com a
+  senha NOVA). Senha de coação configurável. Excluir perfil apaga o cofre.
+- Cofre e configuração gravados de forma atômica.
+
+### Corrigido — rota e vazamentos
+- "Olhos" 5/9/14: sintaxe aceita pelo Tor. Proxy intermediário com senha.
+- Pontes webtunnel/snowflake e linhas com prefixo `Bridge` ganham transporte.
+- Ponte ou proxy inválido não vira mais conexão direta.
+- Download de atualização e scanner via Tor não saem mais por fora.
+- Windows: HTTPS do sistema vai por HTTPTunnelPort (DNS resolvido pelo Tor).
+- Confirmação ao abrir apps que podem ignorar o Tor.
+- "Apagar dados do Tor", verificar status, DNSCrypt e scanner voltam a funcionar.
+
+### CI
+- Testes em Windows real (inclusive o firewall), release só com testes verdes,
+  `SHA256SUMS.txt` publicado, checagem mensal do Tor corrigida.
+
 ## [1.8.5] — 2026-09-26 — Proteção total sem dessincronia
 
 ### Corrigido

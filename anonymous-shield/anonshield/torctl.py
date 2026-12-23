@@ -51,7 +51,7 @@ def pt_bin(name: str) -> str:
     sys_name, _lin, win = table.get(name, (name, name, name + ".exe"))
     if os.name != "nt":
         import shutil as _sh
-        for cand in (_sh.which(sys_name),
+        for cand in (_sh.which(_lin), _sh.which(sys_name),
                      os.path.join(base_dir(), "vendor", "linux", "tor",
                                   "pluggable_transports", sys_name)):
             if cand and os.path.exists(cand):
@@ -85,6 +85,44 @@ def _tor_file_matches(exe: str, expect_hex: str) -> bool:
         return False
 
 
+def exclude_nodes(codes: str) -> str:
+    """'us,gb' → '{us},{gb}': o Tor recusa o torrc inteiro se vier '{us,gb}'."""
+    return ",".join("{%s}" % c.strip() for c in codes.split(",") if c.strip())
+
+
+def bridge_transport(line: str) -> str:
+    """'Bridge obfs4 1.2.3.4:443 ...' → 'obfs4'."""
+    parts = (line or "").split()
+    if parts and parts[0].lower() == "bridge":
+        parts = parts[1:]
+    return parts[0].lower() if parts else ""
+
+
+def _literal_ip(hostport: str) -> str:
+    """IP de 'ip:porta' ou '[ip6]:porta' ('' se for nome)."""
+    import ipaddress
+    host = hostport.rpartition(":")[0].strip("[]")
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        return ""
+
+
+def _no_spaces(path: str) -> str:
+    """O torrc separa por espaço e não aceita aspas: usa o nome curto 8.3."""
+    if os.name == "nt" and " " in path:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(1024)
+        if ctypes.windll.kernel32.GetShortPathNameW(path, buf, 1024):
+            return buf.value
+    return path
+
+
+class RouteError(Exception):
+    """A rota pedida (pontes/proxy) não pode ser montada. O valor é a chave
+    i18n. Nunca cair p/ conexão direta: quem pediu ponte precisa dela."""
+
+
 class TorWorker(QObject):
     progress = pyqtSignal(float, str, str)      # frac, tag, summary
     connected = pyqtSignal()
@@ -94,6 +132,7 @@ class TorWorker(QObject):
     identity_done = pyqtSignal()
     test_result = pyqtSignal(str, str)          # target, result
     status_result = pyqtSignal(dict)            # check manual de status
+    identity_failed = pyqtSignal(str)           # Tor segue no ar; só avisa
     circuit_result = pyqtSignal(list)           # [{id, path:[{fp,nick,ip,cc}]}]
 
     def __init__(self, cfg: AppConfig):
@@ -169,6 +208,8 @@ class TorWorker(QObject):
             f"SocksPort 127.0.0.1:{self.cfg.socks_port}",
             f"ControlPort 127.0.0.1:{self._ctl_port}",
         ]
+        from .sysprotect import http_tunnel_port as _hport
+        lines.append(f"HTTPTunnelPort 127.0.0.1:{_hport(self.cfg.socks_port)}")
         try:
             from .sysprotect import app_socks_port as _aport
             _seen = set()
@@ -191,12 +232,19 @@ class TorWorker(QObject):
             if not self.cfg.never_store_logs else "Log notice stdout",
         ]
         if self.cfg.upstream_enabled and self.cfg.upstream_proxy_url.strip():
-            lines += self._upstream_lines(self.cfg.upstream_proxy_url.strip())
+            _url = self.cfg.upstream_proxy_url.strip()
+            _up = self._upstream_lines(_url)
+            if not _up:
+                raise RouteError("err_upstream_bad")
+            lines += _up
+            if self._upstream_auth(_url):
+                # Não conecta antes de receber a credencial em runtime.
+                lines.append("DisableNetwork 1")
         excl = eyes_exclude(self.cfg.exit_mode)
         if excl:
-            lines.append(f"ExcludeExitNodes {{{excl}}}")
+            lines.append(f"ExcludeExitNodes {exclude_nodes(excl)}")
             lines.append("StrictNodes 1")
-        if self.cfg.bridges_enabled and self.cfg.bridges:
+        if self.cfg.bridges_enabled:
             from .sysprotect import bridge_valid as _bv
             _blines = []
             for b in self.cfg.bridges:
@@ -214,12 +262,14 @@ class TorWorker(QObject):
                 except Exception:
                     continue
                 _blines.append(b)
-            if _blines:
-                lines.append("UseBridges 1")
-                lines.extend(_blines)
-            pt = self._pt_line()
-            if pt:
-                lines.append(pt)
+            if not _blines:
+                raise RouteError("err_no_bridge")
+            pts, missing = self.pt_lines(_blines)
+            if missing:
+                raise RouteError("err_no_pt")
+            lines.append("UseBridges 1")
+            lines.extend(_blines)
+            lines.extend(pts)
         torrc = os.path.join(tordata, "torrc")
         text = "\n".join(lines) + "\n"
         last: OSError | None = None
@@ -297,6 +347,8 @@ class TorWorker(QObject):
         """torrc: SEMPRE sem credencial (vai só host:porta)."""
         try:
             scheme, host, port, _, _ = self._upstream_parts(url)
+            if not host:
+                return []
             if scheme in ("socks5", "socks5h"):
                 return [f"Socks5Proxy {host}:{port}"]
             if scheme in ("socks4", "socks4a"):
@@ -308,41 +360,43 @@ class TorWorker(QObject):
         return []
 
     def _upstream_auth(self, url: str) -> list[tuple[str, str]]:
-        """Credencial aplicada em runtime via SETCONF (nunca em disco)."""
+        """Credencial aplicada em runtime via SETCONF (nunca em disco).
+
+        O Tor não aceita `user:senha@host` em Socks5Proxy/HTTPSProxy: há
+        opções próprias. SOCKS4 não tem autenticação por senha.
+        """
         try:
-            scheme, host, port, user, pw = self._upstream_parts(url)
-            if not user:
-                return []
-            auth = f"{user}:{pw}@" if pw else f"{user}@"
-            if scheme in ("socks5", "socks5h"):
-                return [("Socks5Proxy", f"{auth}{host}:{port}")]
-            if scheme in ("socks4", "socks4a"):
-                return [("Socks4Proxy", f"{auth}{host}:{port}")]
-            if scheme in ("http", "https"):
-                return [("HTTPSProxy", f"{auth}{host}:{port}"),
-                        ("HTTPSProxyAuthenticator", f"{user} {pw}".strip())]
-        except Exception:
-            pass
+            scheme, _, _, user, pw = self._upstream_parts(url)
+        except ValueError:
+            return []
+        if not user:
+            return []
+        if scheme in ("socks5", "socks5h"):
+            return [("Socks5ProxyUsername", user), ("Socks5ProxyPassword", pw)]
+        if scheme in ("http", "https"):
+            return [("HTTPSProxyAuthenticator", f"{user}:{pw}")]
         return []
 
-    def _pt_line(self) -> str:
-        lyrebird = pt_bin("lyrebird")
-        conjure = pt_bin("conjure")
-        wants_obfs4 = any(b.strip().lower().startswith("obfs4") for b in self.cfg.bridges)
-        wants_conjure = any(b.strip().lower().startswith("conjure") for b in self.cfg.bridges)
+    def pt_lines(self, bridges: list) -> tuple[list[str], list[str]]:
+        """(linhas ClientTransportPlugin, transportes sem executável)."""
+        need = list(dict.fromkeys(bridge_transport(str(b)) for b in bridges))
         custom = (self.cfg.pt_path or "").split("\n")[0].split("\r")[0].strip()
-        if wants_obfs4 and os.path.exists(lyrebird) and not custom:
-            return f"ClientTransportPlugin obfs4 exec {lyrebird}"
-        if wants_conjure and os.path.exists(conjure) and not custom:
-            return f"ClientTransportPlugin conjure exec {conjure}"
         if custom and os.path.exists(custom):
-            # Formato: "transporte [args] caminho" ou só caminho (assume obfs4).
-            parts = custom.split()
-            if len(parts) > 1:
-                return f"ClientTransportPlugin {' '.join(parts)}"
-            name = self.cfg.bridge_preset if self.cfg.bridge_preset not in ("direto", "auto", "custom") else "obfs4"
-            return f"ClientTransportPlugin {name} exec {custom}"
-        return ""
+            return ([f"ClientTransportPlugin {','.join(need)} exec "
+                     f"{_no_spaces(custom)}"], [])
+        lines, missing, groups = [], [], {}
+        for tr in need:
+            exe = pt_bin("conjure" if tr == "conjure" else "lyrebird")
+            # O obfs4proxy do Linux é antigo: só fala obfs4.
+            only_obfs4 = os.path.basename(exe).startswith("obfs4proxy")
+            if not os.path.exists(exe) or exe.endswith(".exe") != (os.name == "nt") \
+                    or (only_obfs4 and tr != "obfs4"):
+                missing.append(tr)
+            else:
+                groups.setdefault(exe, []).append(tr)
+        for exe, trs in groups.items():
+            lines.append(f"ClientTransportPlugin {','.join(trs)} exec {_no_spaces(exe)}")
+        return lines, missing
 
     # ---------- ciclo ----------
     def run_connect(self) -> None:
@@ -354,6 +408,9 @@ class TorWorker(QObject):
             return
         try:
             torrc, _ = self.write_torrc()
+        except RouteError as e:
+            self.failed.emit(self.tr(str(e)))
+            return
         except OSError as e:
             self.failed.emit(self.tr("tor_fail").replace("{e}", str(e)))
             return
@@ -397,9 +454,12 @@ class TorWorker(QObject):
         # Credencial do upstream SÓ em runtime (torrc nunca tem segredo).
         if self.cfg.upstream_enabled and self.cfg.upstream_proxy_url.strip():
             try:
-                for _k, _v in self._upstream_auth(self.cfg.upstream_proxy_url.strip()):
-                    ctl.set_conf(_k, _v)
-                self.log_line.emit(self.tr("up_auth_ok"))
+                auth = self._upstream_auth(self.cfg.upstream_proxy_url.strip())
+                if auth:
+                    # Usuário e senha juntos: o Tor recusa um sem o outro.
+                    ctl.set_options(dict(auth))
+                    ctl.set_conf("DisableNetwork", "0")
+                    self.log_line.emit(self.tr("up_auth_ok"))
             except Exception as e:  # noqa: BLE001
                 self.failed.emit(self.tr("up_auth_fail").replace("{e}", str(e)[:200]))
                 return self._cleanup()
@@ -410,12 +470,11 @@ class TorWorker(QObject):
                     phase = ctl.get_info("status/bootstrap-phase")
                 except Exception as e:
                     self.failed.emit(self.tr("tor_bootstrap_fail").replace("{e}", str(e)[:300]))
-                    return
+                    return self._cleanup()
                 frac, tag, summary = self._parse_phase(phase)
                 if abs(frac - self._last_frac) > 0.001:
                     self._last_frac = frac
                     self._last_change = time.time()
-                stall = time.time() - self._last_change
                 self.progress.emit(frac, tag, summary)
                 if frac >= 1.0:
                     self.connected.emit()
@@ -423,7 +482,7 @@ class TorWorker(QObject):
                     return  # mantém tor rodando; thread encerra, controle reabre sob demanda
                 if time.time() - t0 > 600:
                     self.failed.emit(self.tr("tor_bootstrap_fail").replace("{e}", "timeout 600s"))
-                    return
+                    return self._cleanup()
                 time.sleep(0.7)
         finally:
             try:
@@ -474,7 +533,7 @@ class TorWorker(QObject):
             with Controller.from_port(port=self._ctl_port) as ctl:
                 ctl.authenticate()
                 if excl:
-                    ctl.set_conf("ExcludeExitNodes", "{" + excl + "}")
+                    ctl.set_conf("ExcludeExitNodes", exclude_nodes(excl))
                     ctl.set_conf("StrictNodes", "1")
                 else:
                     ctl.reset_conf("ExcludeExitNodes", "StrictNodes")
@@ -542,8 +601,48 @@ class TorWorker(QObject):
                 ctl.signal("NEWNYM")
             self.identity_done.emit()
             self._fetch_exit()
-        except Exception as e:
-            self.failed.emit(str(e)[:300])
+        except Exception as e:  # noqa: BLE001
+            # NÃO é `failed`: o Tor continua conectado e a proteção fica de pé.
+            self.identity_failed.emit(str(e)[:300])
+
+    def alive(self) -> bool:
+        """O processo do Tor ainda está rodando?"""
+        proc = self._proc
+        return proc is not None and proc.poll() is None
+
+    def trusted_ips(self) -> list[str]:
+        """IPs de 1º salto escolhidos pelo usuário (pontes / proxy)."""
+        out = []
+        if self.cfg.bridges_enabled:
+            for b in self.cfg.bridges or []:
+                parts = str(b).split()
+                if parts and parts[0].lower() == "bridge":
+                    parts = parts[1:]
+                out += [_literal_ip(parts[1])] if len(parts) > 1 else []
+        if self.cfg.upstream_enabled:
+            try:
+                _, host, port, _, _ = self._upstream_parts(
+                    self.cfg.upstream_proxy_url.strip())
+                out.append(_literal_ip(f"[{host}]:{port}"))
+            except ValueError:
+                pass
+        return [i for i in out if i]
+
+    def guard_ips(self) -> list[str]:
+        """IPs a que o Tor pode precisar se ligar: guardas salvos + conexões."""
+        fps, ips = [], []
+        with Controller.from_port(port=self._ctl_port) as ctl:
+            ctl.authenticate()
+            for key in ("entry-guards", "orconn-status"):
+                for line in (ctl.get_info(key, "") or "").splitlines():
+                    if line.startswith("$"):
+                        fps.append(line[1:41])
+            for fp in dict.fromkeys(fps):
+                try:
+                    ips.append(ctl.get_network_status(fp).address)
+                except Exception:  # noqa: BLE001 — fora do consenso (ex. ponte)
+                    continue
+        return list(dict.fromkeys(ips))
 
     def status_check(self) -> None:
         """Verificação ativa: fase do bootstrap (controle) + saída IsTor."""
@@ -579,10 +678,12 @@ class TorWorker(QObject):
         host, _, port = target.rpartition(":")
         if not host:
             host, port = target, "80"
+        if not port.isdigit():
+            port = "80"
         proxies = {"http": f"socks5h://127.0.0.1:{self.cfg.socks_port}",
                    "https": f"socks5h://127.0.0.1:{self.cfg.socks_port}"}
         try:
-            r = requests.get(f"http://{host}/api/ip", proxies=proxies, timeout=40)
+            r = requests.get(f"http://{host}:{port}/api/ip", proxies=proxies, timeout=40)
             self.test_result.emit(target, r.text[:2000])
         except Exception as e:
             self.test_result.emit(target, f"Erro: {e}"[:500])
@@ -670,6 +771,8 @@ class TorWorker(QObject):
     def wipe_data(self) -> str:
         self._cleanup()
         n = 0
+        if not self._tor_data:  # worker novo: ainda não passou por write_torrc
+            self._tor_data = self._resolve_tordata()
         if self._tor_data and os.path.isdir(self._tor_data):
             for entry in os.listdir(self._tor_data):
                 p = os.path.join(self._tor_data, entry)

@@ -17,6 +17,7 @@ import hmac
 import json
 import os
 import secrets
+import shutil
 import time
 import uuid
 
@@ -29,8 +30,8 @@ _PEPPER = b"torshield-local-users-v1"
 
 
 def _meta_path() -> str:
-    from .config import app_dirs
-    cfg, _ = app_dirs()
+    from . import config as _config
+    cfg, _ = _config.root_dirs()
     return os.path.join(cfg, "users.meta")
 
 
@@ -84,8 +85,7 @@ def _load_meta() -> dict:
 def _save_meta(meta: dict) -> None:
     path = _meta_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(meta, f, ensure_ascii=False, indent=2)
+    _vault.atomic_write(path, json.dumps(meta, ensure_ascii=False, indent=2))
 
 
 def _enc_name(name: str) -> str:
@@ -117,9 +117,14 @@ def list_users() -> list[dict]:
 
 
 def user_dir(uid: str) -> str:
-    from .config import app_dirs
-    cfg, _ = app_dirs()
+    from . import config as _config
+    cfg, _ = _config.root_dirs()
     return os.path.join(cfg, "users", uid)
+
+
+def _vault_dir(uid: str) -> str:
+    """Pasta do cofre: a mesma que `app_dirs()` usa após o login."""
+    return os.path.join(user_dir(uid), "cfg")
 
 
 def create_user(username: str, password: str) -> str:
@@ -145,7 +150,7 @@ def create_user(username: str, password: str) -> str:
     meta["users"].append(rec)
     _save_meta(meta)
     # Cofre próprio com config padrão.
-    udir = user_dir(uid)
+    udir = _vault_dir(uid)
     os.makedirs(udir, exist_ok=True)
     from .config import AppConfig
     cfg = AppConfig()
@@ -167,10 +172,24 @@ def is_locked(uid: str) -> float:
 
 
 def verify_user(uid: str, password: str) -> bool:
+    """A senha certa é a que ABRE O COFRE; o hash é só reserva.
+
+    Antes valia só o hash de users.meta, que não acompanhava a troca de
+    senha e trancava o dono fora do perfil.
+    """
     if is_locked(uid) > 0:
         return False
     for u in _load_meta().get("users", []):
         if u.get("id") == uid:
+            vdir = _vault_dir(uid)
+            if _vault.has_vault(vdir):
+                try:
+                    _vault.decrypt_obj(password, vdir)
+                    return True
+                except _vault.BadPassword:
+                    return False
+                except _vault.VaultError:
+                    pass  # cofre ilegível: decide pelo hash
             try:
                 salt = base64.b64decode(u["salt"])
                 expect = base64.b64decode(u["hash"])
@@ -178,6 +197,19 @@ def verify_user(uid: str, password: str) -> bool:
                 return False
             return hmac.compare_digest(_hash_pw(password, salt), expect)
     return False
+
+
+def set_password_hash(uid: str, password: str) -> None:
+    """Atualiza o hash reserva após a troca de senha do cofre."""
+    meta = _load_meta()
+    for u in meta.get("users", []):
+        if u.get("id") == uid:
+            salt = secrets.token_bytes(16)
+            u["salt"] = base64.b64encode(salt).decode()
+            u["iters"] = ITERS
+            u["hash"] = base64.b64encode(_hash_pw(password, salt)).decode()
+            _save_meta(meta)
+            return
 
 
 MAX_FAILS = 3
@@ -218,38 +250,29 @@ def register_fail(uid: str) -> tuple[bool, int]:
     return False, MAX_FAILS
 
 
-def delete_user_force(uid: str) -> bool:
-    """Apaga conta + cofre SEM pedir senha (uso interno: wipe anti-brute)."""
+def _remove_account(uid: str) -> bool:
+    """Tira do cadastro e tritura a pasta INTEIRA (cofre + dados Tor)."""
     meta = _load_meta()
     if not any(u.get("id") == uid for u in meta.get("users", [])):
         return False
     meta["users"] = [u for u in meta.get("users", []) if u.get("id") != uid]
     _save_meta(meta)
     udir = user_dir(uid)
-    for name in ("config.enc", "vault.meta", "config.json"):
-        _vault.shred(os.path.join(udir, name))
-    try:
-        os.rmdir(udir)
-    except OSError:
-        pass
+    for root, _, files in os.walk(udir):
+        for name in files:
+            _vault.shred(os.path.join(root, name))
+    shutil.rmtree(udir, ignore_errors=True)
     return True
+
+
+def delete_user_force(uid: str) -> bool:
+    """Apaga conta + cofre SEM pedir senha (uso interno)."""
+    return _remove_account(uid)
 
 
 def delete_user(uid: str, password: str) -> bool:
     """Remove conta + cofre (exige senha)."""
-    if not verify_user(uid, password):
-        return False
-    meta = _load_meta()
-    meta["users"] = [u for u in meta.get("users", []) if u.get("id") != uid]
-    _save_meta(meta)
-    udir = user_dir(uid)
-    for name in ("config.enc", "vault.meta", "config.json"):
-        _vault.shred(os.path.join(udir, name))
-    try:
-        os.rmdir(udir)
-    except OSError:
-        pass
-    return True
+    return verify_user(uid, password) and _remove_account(uid)
 
 
 # ---------- senha de coação (duress): apaga tudo e finge convidado ----------
@@ -309,21 +332,4 @@ def duress_wipe(uid: str) -> bool:
 
     Usado ao digitarem a senha de coação no login. Retorna True se existia.
     """
-    meta = _load_meta()
-    if not any(u.get("id") == uid for u in meta.get("users", [])):
-        return False
-    meta["users"] = [u for u in meta.get("users", []) if u.get("id") != uid]
-    _save_meta(meta)
-    udir = user_dir(uid)
-    try:
-        for root, _, files in os.walk(udir):
-            for name in files:
-                try:
-                    _vault.shred(os.path.join(root, name))
-                except OSError:
-                    pass
-        import shutil as _sh
-        _sh.rmtree(udir, ignore_errors=True)
-    except OSError:
-        pass
-    return True
+    return _remove_account(uid)

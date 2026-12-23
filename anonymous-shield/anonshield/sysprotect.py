@@ -67,14 +67,32 @@ def is_our_proxy(port: int) -> bool:
     return p.enabled and f"127.0.0.1:{port}" in p.server
 
 
+def http_tunnel_port(socks_port: int) -> int:
+    """Porta HTTPTunnelPort do Tor (proxy HTTPS do Windows), sem colidir
+    com as portas SOCKS dedicadas dos apps."""
+    p = int(socks_port) + 2
+    if APP_SOCKS_BASE <= p < APP_SOCKS_BASE + APP_SOCKS_MAX:
+        p = APP_SOCKS_BASE + APP_SOCKS_MAX
+    return p if p <= 65535 else int(socks_port) - 2
+
+
+def is_local_tor_proxy(p) -> bool:
+    """Proxy gravado por este app (`socks=127.0.0.1:...`). Um proxy local de
+    terceiros (`127.0.0.1:7890`) não é nosso e nunca deve ser desligado."""
+    return bool(p and p.enabled and "socks=127.0.0.1:" in (p.server or ""))
+
+
 def set_proxy(port: int) -> SysProxy:
     if os.name != "nt":
         from . import sysprotect_linux as _lx
         return _lx.set_proxy(port)
     prev = get_proxy()
+    # "socks=" no WinINET é SOCKS4 (resolve DNS fora do Tor). HTTPS vai pelo
+    # HTTPTunnelPort, em que quem resolve o nome é o Tor.
+    server = f"https=127.0.0.1:{http_tunnel_port(port)};socks=127.0.0.1:{port}"
     for args in (
         ["add", INET_KEY, "/v", "ProxyEnable", "/t", "REG_DWORD", "/d", "1", "/f"],
-        ["add", INET_KEY, "/v", "ProxyServer", "/t", "REG_SZ", "/d", f"socks=127.0.0.1:{port}", "/f"],
+        ["add", INET_KEY, "/v", "ProxyServer", "/t", "REG_SZ", "/d", server, "/f"],
         ["add", INET_KEY, "/v", "ProxyOverride", "/t", "REG_SZ", "/d", "<local>", "/f"],
     ):
         ok, out = _run(["reg"] + args)
@@ -126,7 +144,7 @@ def net_rescue() -> list[tuple[str, str]]:
     rep.append(("rescue_fw", "off" if not firewall_active() else "fail"))
     try:
         p = get_proxy()
-        if p.enabled and "127.0.0.1" in (p.server or ""):
+        if is_local_tor_proxy(p):
             restore_proxy(SysProxy())
             rep.append(("rescue_proxy", "off"))
         else:
@@ -152,16 +170,77 @@ def _netsh(args: list[str]) -> tuple[bool, str]:
     return _run(["netsh"] + args, timeout=30)
 
 
+# Kill-switch no Windows. Regra de bloqueio explícita VENCE regra de permissão,
+# então "bloquear tudo" + "permitir tor.exe" derruba o próprio Tor. O correto é
+# trocar a AÇÃO PADRÃO de saída p/ Block e manter só as permissões.
+_FW_PROFILES = (("Domain", "DomainProfile"), ("Private", "StandardProfile"),
+                ("Public", "PublicProfile"))
+_FW_REG = (r"HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess"
+           r"\Parameters\FirewallPolicy")
+
+
+def _ps(script: str, timeout: int = 60) -> tuple[bool, str]:
+    return _run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                 "$ErrorActionPreference='Stop'; " + script], timeout=timeout)
+
+
+def _fw_state_path() -> str:
+    """Ação padrão anterior de cada perfil (é da máquina, não do usuário logado)."""
+    from .config import root_dirs
+    return os.path.join(root_dirs()[1], "fw-prev.json")
+
+
+def _fw_profiles(store: str = "") -> dict[str, tuple[bool, str]]:
+    """{perfil: (firewall ligado, ação padrão de saída)}."""
+    arg = f" -PolicyStore {store}" if store else ""
+    ok, out = _ps(f"Get-NetFirewallProfile{arg} | ForEach-Object "
+                  "{ \"$($_.Name)=$($_.Enabled)=$($_.DefaultOutboundAction)\" }")
+    res = {}
+    for line in out.splitlines() if ok else ():
+        parts = line.strip().split("=")
+        if len(parts) == 3:
+            res[parts[0]] = (parts[1] == "True", parts[2])
+    if len(res) != len(_FW_PROFILES):
+        raise RuntimeError(f"perfis do firewall ilegíveis: {out.strip()[:200]}")
+    return res
+
+
+def _fw_set_outbound(actions: dict[str, str]) -> None:
+    ok, out = _ps("; ".join(
+        f"Set-NetFirewallProfile -Name {n} -DefaultOutboundAction {a}"
+        for n, a in actions.items()))
+    if not ok:
+        raise RuntimeError(out.strip()[:300])
+
+
+def _fw_rule_exists(name: str) -> bool:
+    ok, out = _netsh(["advfirewall", "firewall", "show", "rule", f"name={name}"])
+    return ok and name in out
+
+
+def _fw_policy_blocks() -> bool:
+    """Lê do registro (rápido, sem admin) se os 3 perfis bloqueiam a saída."""
+    for _, key in _FW_PROFILES:
+        ok, out = _run(["reg", "query", f"{_FW_REG}\\{key}", "/v",
+                        "DefaultOutboundAction"])
+        if not ok or "0x1" not in out.split():
+            return False
+    return True
+
+
 def firewall_active() -> bool:
+    """O bloqueio está REALMENTE em vigor? (consulta o sistema)"""
     if os.name != "nt":
         from . import sysprotect_linux as _lx
         return _lx.firewall_active()
-    ok, out = _netsh(["advfirewall", "firewall", "show", "rule", f"name={FW_BLOCK}"])
-    if ok and "AnonShield-BlockAll" in out and "No rules match" not in out:
-        return True
-    ok2, out2 = _netsh(["advfirewall", "firewall", "show", "rule",
-                        "name=TorShield-BlockAll"])
-    return bool(ok2 and "TorShield-BlockAll" in out2 and "No rules match" not in out2)
+    return ((_fw_rule_exists(FW_BLOCK) and _fw_policy_blocks())
+            or _fw_leftover())
+
+
+def _fw_leftover() -> bool:
+    """Bloqueio da v1.8.5 ou anterior (regra BlockAll sem estado salvo)."""
+    return (_fw_rule_exists("TorShield-BlockAll")
+            or (_fw_rule_exists(FW_BLOCK) and not os.path.exists(_fw_state_path())))
 
 
 def firewall_unblock() -> None:
@@ -169,17 +248,32 @@ def firewall_unblock() -> None:
         from . import sysprotect_linux as _lx
         _lx.firewall_unblock()
         return
-    _netsh(["advfirewall", "firewall", "delete", "rule", f"name={FW_ALLOW}"])
-    for legacy in FW_LEGACY:
-        _netsh(["advfirewall", "firewall", "delete", "rule", f"name={legacy}"])
+    import json
+    path = _fw_state_path()
+    prev = None
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        prev = {n: raw[n] if raw.get(n) in ("Allow", "Block", "NotConfigured")
+                else "Allow" for n, _ in _FW_PROFILES}
+    except FileNotFoundError:
+        pass  # nunca mexemos na política: só há regras a limpar
+    except (OSError, ValueError, AttributeError):
+        prev = {n: "Allow" for n, _ in _FW_PROFILES}  # padrão do Windows
+    if prev is not None:
+        _fw_set_outbound(prev)
+    for name in (FW_BLOCK, FW_ALLOW) + FW_LEGACY:
+        _netsh(["advfirewall", "firewall", "delete", "rule", f"name={name}"])
+    if prev is not None:
+        os.remove(path)
 
 
-def set_linux_guards(ips) -> list[str]:
+def set_linux_guards(ips, trusted=()) -> list[str]:
     """Registra IPs de guardas p/ o kill-switch nftables (só Linux)."""
     if os.name == "nt":
         return []
     from . import sysprotect_linux as _lx
-    return _lx.set_linux_guards(ips)
+    return _lx.set_linux_guards(ips, trusted)
 
 
 def refresh_linux_guards() -> bool:
@@ -211,8 +305,12 @@ def emergency_restore(prev: "SysProxy | dict | None" = None) -> dict:
                 )
             except Exception:
                 use_prev = None
-        elif isinstance(prev, SysProxy):
-            use_prev = prev
+        elif prev is not None and hasattr(prev, "enabled"):
+            # Aceita também config.SysProxy (classe distinta, mesmos campos).
+            use_prev = SysProxy(bool(prev.enabled), prev.server or "",
+                                prev.bypass or "")
+        if is_local_tor_proxy(use_prev):
+            use_prev = None  # "anterior" era o nosso próprio proxy morto
         if use_prev is not None:
             restore_proxy(use_prev)
             res["proxy"] = "anterior restaurado"
@@ -221,23 +319,23 @@ def emergency_restore(prev: "SysProxy | dict | None" = None) -> dict:
                 cur = get_proxy()
             except Exception:
                 cur = SysProxy()
-            if cur.enabled and ("127.0.0.1" in (cur.server or "")):
+            if is_local_tor_proxy(cur):
                 restore_proxy(SysProxy(enabled=False))
                 res["proxy"] = "proxy local desligado"
             elif cur.enabled:
                 res["proxy"] = "proxy de terceiros mantido"
             else:
                 # Garante desligado mesmo se o reg estiver inconsistente.
-                try:
+                if os.name == "nt":
                     _run(["reg", "add", INET_KEY, "/v", "ProxyEnable",
                           "/t", "REG_DWORD", "/d", "0", "/f"])
-                except Exception:
-                    pass
                 res["proxy"] = "já direto"
     except Exception as e:  # noqa: BLE001
         res["proxy"] = f"falha: {e}"[:120]
     try:
         firewall_unblock()
+        if firewall_active():
+            res["firewall"] = "falha: bloqueio continua ativo (precisa de admin/root)"
     except Exception as e:  # noqa: BLE001
         res["firewall"] = f"falha: {e}"[:120]
     return res
@@ -252,21 +350,46 @@ def firewall_block(extra_allow: str = "") -> None:
         return
     if not is_admin():
         raise PermissionError("admin-required")
+    import json
     import sys as _sys
-    exe = os.path.abspath(_sys.argv[0])
-    if '"' in exe:
-        raise RuntimeError("bad exe path")
+    from . import vault as _vault
+    exe = os.path.abspath(_sys.executable)
     allows = [exe] + [e.strip() for e in (extra_allow or "").split(";") if e.strip()]
-    allows = [a for a in allows if '"' not in a]
-    firewall_unblock()
-    for prog in allows:
-        ok, out = _netsh(["advfirewall", "firewall", "add", "rule", f"name={FW_ALLOW}",
-                          "dir=out", "action=allow", f'program="{prog}"',
-                          "enable=yes", "profile=any"])
-        if not ok:
-            raise RuntimeError(out.strip()[:300])
-    ok, out = _netsh(["advfirewall", "firewall", "add", "rule", f"name={FW_BLOCK}",
-                      "dir=out", "action=block", "enable=yes", "profile=any"])
+    if any('"' in a for a in allows):
+        raise RuntimeError("bad exe path")
+    profiles = _fw_profiles()
+    off = [n for n, (on, _) in profiles.items() if not on]
+    if off:
+        raise RuntimeError("Firewall do Windows desligado: " + ", ".join(off))
+    if _fw_leftover():
+        firewall_unblock()  # regra BlockAll antiga derrubaria o Tor
+    path = _fw_state_path()
+    if not os.path.exists(path):  # reaplicar não pode salvar o NOSSO bloqueio
+        _vault.atomic_write(path, json.dumps({n: a for n, (_, a) in profiles.items()}))
+    try:
+        _netsh(["advfirewall", "firewall", "delete", "rule", f"name={FW_ALLOW}"])
+        for prog in allows:
+            _fw_add([f"name={FW_ALLOW}", "dir=out", "action=allow",
+                     f"program={prog}"])
+        _fw_set_outbound({n: "Block" for n, _ in _FW_PROFILES})
+        # O Windows já vem com permissão de saída p/ DNS: bloqueia explícito.
+        _netsh(["advfirewall", "firewall", "delete", "rule", f"name={FW_BLOCK}"])
+        for proto in ("UDP", "TCP"):
+            _fw_add([f"name={FW_BLOCK}", "dir=out", "action=block",
+                     f"protocol={proto}", "remoteport=53"])
+        # Confere a política EFETIVA (GPO pode ter prioridade sobre a local).
+        eff = _fw_profiles("ActiveStore")
+        bad = [n for n, (on, a) in eff.items() if not on or a != "Block"]
+        if bad:
+            raise RuntimeError("política não aplicada: " + ", ".join(bad))
+    except Exception:
+        firewall_unblock()
+        raise
+
+
+def _fw_add(args: list[str]) -> None:
+    ok, out = _netsh(["advfirewall", "firewall", "add", "rule", *args,
+                      "enable=yes", "profile=any"])
     if not ok:
         raise RuntimeError(out.strip()[:300])
 
@@ -880,7 +1003,8 @@ def _firefox_tor_profile(port: int) -> str:
     return prof
 
 
-APP_SOCKS_BASE = 9160  # 9150 = principal, 9151 = controle
+APP_SOCKS_BASE = 9160  # 9150 = principal
+APP_SOCKS_MAX = 30
 
 
 def app_socks_port(i: int) -> int:
@@ -889,6 +1013,13 @@ def app_socks_port(i: int) -> int:
         return APP_SOCKS_BASE + max(0, int(i))
     except (TypeError, ValueError):
         return APP_SOCKS_BASE
+
+
+def forces_proxy(path: str) -> bool:
+    """True se dá p/ OBRIGAR o app a usar o Tor (navegadores conhecidos).
+    Os demais só recebem ALL_PROXY e podem ignorar."""
+    base = os.path.basename(expand(path)).lower()
+    return base in _CHROMIUM_EXES or base in _FIREFOX_EXES
 
 
 def launch_with_proxy(path: str, port: int, url: str = "") -> str:

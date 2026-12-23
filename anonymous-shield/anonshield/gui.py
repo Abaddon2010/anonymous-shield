@@ -476,7 +476,14 @@ class MainWindow(QMainWindow):
         self.dns_running = False
         self.dns_addr = ""
         self.pending_protect = False
-        self.pending_fw = False
+        # Desejo atual do firewall; cfg.firewall_on guarda o que o SISTEMA diz.
+        self._fw_want = False
+        self._fw_lock = threading.Lock()
+        self._mon_t0 = time.time()
+        self._mon_busy = False
+        self._bw_busy = False
+        self._dns_busy = False
+        self._admin: bool | None = None
         self.another = False
         self._lock_sock = None
         self._tor_thread: TorThread | None = None
@@ -491,7 +498,7 @@ class MainWindow(QMainWindow):
         self.vpns: list = []
         self.vpn_exes: list = []
         self._upd_sums: dict = {}
-        self._upd_verified: set = set()
+        self._upd_verified: dict = {}  # arquivo -> sha256 conferido
         self.upd_src = "gh"
         self._checking = False
         self._status_worker = None

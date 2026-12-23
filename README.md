@@ -5,6 +5,11 @@ inspired by Orbot: onion button with real bootstrap progress, exit IP/country,
 bridges (obfs4/snowflake/webtunnel), upstream proxy, local SOCKS, DNSCrypt,
 total protection (Windows proxy + firewall kill-switch), and in-app updates.
 
+> **Status:** v1.8.5 and earlier have serious kill-switch and account bugs (see the
+> [changelog](anonymous-shield/CHANGELOG.md)). For real anonymity while browsing,
+> prefer [Tor Browser](https://www.torproject.org/download/): this app hides your
+> IP, but ordinary browsers remain identifiable by fingerprint.
+
 🌍 **50 languages supported** (PT-BR/EN/ES fully translated, the rest via
 English fallback) — **more translations rolling out.**
 
@@ -31,7 +36,7 @@ flowchart LR
 1. You click **Connect** 🧅 — Tor bootstraps to 100%.
 2. Traffic detours through 3 relays; sites see only the **exit IP**.
 3. Censored network? Pick a **bridge** 🌉 to disguise Tor traffic.
-4. **Kill-switch** 🧱 cuts anything trying to bypass Tor.
+4. **Kill-switch** 🧱 (optional, needs admin/root) cuts what tries to bypass Tor.
 5. One click to disconnect — proxy + firewall restored automatically.
 
 ## 🧪 Experimental — help wanted
@@ -51,9 +56,9 @@ flowchart LR
 - **Apps** — choose which apps use Tor; open programs through Tor.
 - **Bridges** — anti-censorship transports (obfs4, snowflake, webtunnel).
 - **Upstream** — provider/VPN proxy before Tor.
-- **DNS** — DNS over Tor or local DNSCrypt.
+- **DNS** — DNS over Tor or local DNSCrypt (🧪 experimental).
 - **VPN** — own OpenVPN over Tor (🧪 experimental, unvalidated).
-- **Scanner** — network/port scan (nmap or built-in).
+- **Scanner** — network/port scan (nmap or built-in) (🧪 experimental).
 - **Logs** — app events + Tor log, with **never-store-logs** mode.
 - **Diagnostics** — tests, leak check and internet restore.
 - **Update** — update the app via GitHub release or URL.
@@ -87,20 +92,27 @@ python3 main.py
 `ImportError: libGL.so`. Prefer the `.deb` — apt resolves it all.)
 
 Linux firewall kill-switch uses **nftables** (root via pkexec) with an
-allowlist of current guards; system proxy via GNOME. Snowflake is
-incompatible with the kill-switch (dynamic UDP).
+allowlist of Tor's guards; system proxy via GNOME. Snowflake and webtunnel are
+incompatible with the kill-switch (dynamic addresses / DNS).
 
-## 🛡 Leak protection (no leaks outside Tor)
+## 🛡 Leak protection
 
 Real IP can escape Tor three ways — **WebRTC** (browser leaks IP via STUN),
 **DNS** (queries outside the tunnel, incl. browser DoH bypassing proxy) and
-**unproxied apps** (Chrome ignores env vars). This app counters all three:
+**unproxied apps** (Chrome ignores env vars). This app reduces all three:
 
 - **Dedicated profiles** — Chromium forced via `--proxy-server` + Tor profile;
   Firefox via `user.js` (WebRTC off, DoH off, remote DNS over SOCKS).
-- **Per-app** — each program gets its own SOCKS port + switch.
+- **Per-app** — each program gets its own SOCKS port + switch. Only browsers can
+  be *forced* through Tor; others (Discord, Telegram…) may ignore it, so the app
+  asks before opening them unless the firewall is on.
 - **🧱 Kill-switch** — firewall drops everything that isn't Tor
-  (Windows: netsh block-all + allow Tor; Linux: nftables guard allowlist).
+  (Windows: default outbound action set to block + allow Tor, DNS blocked;
+  Linux: nftables guard allowlist). **Fails closed:** if Tor dies, internet stays
+  blocked until Tor is back or you press *Restore internet*.
+  *Limits on Windows:* programs that already have their own outbound *allow*
+  rule (e.g. some Microsoft Store apps) can still get out; snowflake and
+  webtunnel bridges need DNS, so they don't work with the firewall on.
 - **Leak test button** — opens `ipleak.net` in the locked-down browser so
   you can *see* nothing leaks (IP, DNS, WebRTC).
 - **🥷 Stealth mode** (Tor page, 1 click) — VPN + obfs4 + never-store-logs

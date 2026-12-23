@@ -59,11 +59,13 @@ def set_proxy(port: int):
     _gsettings()
     prev = get_proxy()
     base = ["gsettings", "set", "org.gnome.system.proxy"]
+    socks = ["gsettings", "set", "org.gnome.system.proxy.socks"]
+    # "mode" por último: só liga depois que host e porta estão certos.
     for args in (
-        base + ["mode", "manual"],
-        base + ["socks", "host", "127.0.0.1"],
-        base + ["socks", "port", str(int(port))],
+        socks + ["host", "127.0.0.1"],
+        socks + ["port", str(int(port))],
         base + ["ignore-hosts", "['localhost', '127.0.0.0/8']"],
+        base + ["mode", "manual"],
     ):
         ok, out = _run(args)
         if not ok:
@@ -74,6 +76,7 @@ def set_proxy(port: int):
 def restore_proxy(prev) -> None:
     _gsettings()
     base = ["gsettings", "set", "org.gnome.system.proxy"]
+    socks = ["gsettings", "set", "org.gnome.system.proxy.socks"]
     if prev is not None and getattr(prev, "enabled", False):
         host, port = "127.0.0.1", "9150"
         try:
@@ -84,8 +87,8 @@ def restore_proxy(prev) -> None:
         except (ValueError, AttributeError):
             pass
         _run(base + ["mode", "manual"])
-        _run(base + ["socks", "host", host or "127.0.0.1"])
-        _run(base + ["socks", "port", port or "9150"])
+        _run(socks + ["host", host or "127.0.0.1"])
+        _run(socks + ["port", port or "9150"])
     else:
         _run(base + ["mode", "none"])
 
@@ -96,34 +99,47 @@ _GUARDS_V4: list[str] = []
 _GUARDS_V6: list[str] = []
 
 
-def set_linux_guards(ips) -> list[str]:
-    """Valida e guarda IPs de guardas (só IPs públicos literais)."""
+def set_linux_guards(ips, trusted=()) -> list[str]:
+    """Valida e guarda os destinos liberados (só IPs literais).
+
+    `ips`: guardas do Tor, só públicos. `trusted`: pontes e proxy
+    intermediário que o próprio usuário configurou (podem ser da rede local).
+    """
     global _GUARDS_V4, _GUARDS_V6
     v4, v6 = [], []
-    for raw in (ips or []):
+    for raw, need_global in ([(i, True) for i in (ips or [])]
+                             + [(i, False) for i in (trusted or [])]):
         try:
             ip = ipaddress.ip_address(str(raw).strip().strip("[]"))
         except ValueError:
             continue
-        if not ip.is_global:
+        if ip.is_unspecified or ip.is_multicast or (need_global and not ip.is_global):
             continue
         (v4 if ip.version == 4 else v6).append(str(ip))
     _GUARDS_V4, _GUARDS_V6 = sorted(set(v4)), sorted(set(v6))
     return _GUARDS_V4 + _GUARDS_V6
 
 
+def _elements(v4: list[str], v6: list[str]) -> str:
+    return "".join(
+        f"add element inet {TABLE} {name} {{ {', '.join(ips)} }}\n"
+        for name, ips in (("tor_guards", v4), ("tor6_guards", v6)) if ips)
+
+
 def build_nft_script(v4: list[str], v6: list[str]) -> str:
     """Monta o script nft (puro/testável). Política: OUTPUT drop, só o
-    essencial passa (loopback, estabelecidas, DHCP, TCP p/ guardas)."""
-    e4 = ", ".join(v4) if v4 else "255.255.255.254"
-    e6 = ", ".join(v6) if v6 else "::ffff:255.255.255.254"
+    essencial passa (loopback, respostas a conexões recebidas, DHCP, vizinhança
+    IPv6, TCP p/ guardas). Conexões diretas já abertas também são cortadas."""
     return f"""add table inet {TABLE}
-add set inet {TABLE} tor_guards {{ type ipv4_addr; flags interval; elements = {{ {e4} }} }}
-add set inet {TABLE} tor6_guards {{ type ipv6_addr; flags interval; elements = {{ {e6} }} }}
-add chain inet {TABLE} output {{ type filter hook output priority 0; policy drop; }}
-add rule inet {TABLE} output iif "lo" accept
-add rule inet {TABLE} output ct state established,related accept
-add rule inet {TABLE} output udp dport 67 ip daddr 255.255.255.255 accept
+delete table inet {TABLE}
+add table inet {TABLE}
+add set inet {TABLE} tor_guards {{ type ipv4_addr; }}
+add set inet {TABLE} tor6_guards {{ type ipv6_addr; }}
+{_elements(v4, v6)}add chain inet {TABLE} output {{ type filter hook output priority 0; policy drop; }}
+add rule inet {TABLE} output oif "lo" accept
+add rule inet {TABLE} output ct direction reply ct state established,related accept
+add rule inet {TABLE} output udp sport 68 udp dport 67 accept
+add rule inet {TABLE} output icmpv6 type {{ nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit }} accept
 add rule inet {TABLE} output ip daddr @tor_guards meta l4proto tcp accept
 add rule inet {TABLE} output ip6 daddr @tor6_guards meta l4proto tcp accept
 """
@@ -159,36 +175,74 @@ def _pkexec_nft(script: str) -> None:
         raise RuntimeError((out or "nft falhou")[:300])
 
 
+# Sem root não dá p/ listar a tabela. O marcador fica em XDG_RUNTIME_DIR, que
+# some no reboot junto com as regras do nftables.
+_ACTIVE = False
+_LOADED: set[str] = set()
+
+
+def _marker() -> str:
+    base = os.environ.get("XDG_RUNTIME_DIR", "")
+    return os.path.join(base, "anonshield-fw") if base else ""
+
+
+def _mark(on: bool) -> None:
+    global _ACTIVE
+    _ACTIVE = on
+    path = _marker()
+    if not path:
+        return
+    try:
+        if on:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("1")
+        elif os.path.exists(path):
+            os.remove(path)
+    except OSError:
+        pass
+
+
 def firewall_block() -> None:
-    # Apaga resto anterior (ignora "não existe") e aplica do zero.
-    _nft_admin(["delete", "table", "inet", TABLE])
+    global _LOADED
+    if not (_GUARDS_V4 or _GUARDS_V6):
+        raise RuntimeError("guardas do Tor desconhecidos: conecte o Tor antes")
+    # O script recria a tabela numa transação só (sem janela aberta).
     _pkexec_nft(build_nft_script(_GUARDS_V4, _GUARDS_V6))
+    _LOADED = set(_GUARDS_V4 + _GUARDS_V6)
+    _mark(True)
 
 
 def refresh_linux_guards() -> bool:
-    """Reaplica só os sets de guardas (sem reconstruir a tabela)."""
-    if not _have("nft"):
-        return False
-    for fam, name, ips in (("ip", "tor_guards", _GUARDS_V4),
-                           ("ip6", "tor6_guards", _GUARDS_V6)):
-        _nft_admin(["flush", "set", "inet", TABLE, name])
-        if ips:
-            _nft_admin(["add", "element", "inet", TABLE, name,
-                        "{ " + ", ".join(ips) + " }"])
+    """Libera guardas novos. Só chama o nft (e o pkexec) se houver algum."""
+    global _LOADED
+    new = set(_GUARDS_V4 + _GUARDS_V6) - _LOADED
+    if not new:
+        return True
+    _pkexec_nft(_elements([i for i in _GUARDS_V4 if i in new],
+                          [i for i in _GUARDS_V6 if i in new]))
+    _LOADED |= new
     return True
 
 
 def firewall_active() -> bool:
     if not _have("nft"):
         return False
-    ok, _ = _run(["nft", "list", "table", "inet", TABLE], timeout=15)
-    return ok
+    ok, out = _run(["nft", "list", "table", "inet", TABLE], timeout=15)
+    if ok:
+        return True
+    if "not permitted" in out.lower():
+        path = _marker()
+        return _ACTIVE or bool(path and os.path.exists(path))
+    return False
 
 
 def firewall_unblock() -> None:
-    if not _have("nft"):
-        return
-    _nft_admin(["delete", "table", "inet", TABLE])
+    if not firewall_active():
+        return  # nada aplicado: não pede senha à toa
+    ok, out = _nft_admin(["delete", "table", "inet", TABLE])
+    if not ok and "no such file" not in out.lower():
+        raise RuntimeError((out or "nft falhou")[:300])
+    _mark(False)
 
 
 # ---------- sondas POSIX ----------

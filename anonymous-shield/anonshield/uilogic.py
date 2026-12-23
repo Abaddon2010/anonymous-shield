@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import os
+import socket
+import subprocess
 import threading
 import time
 
@@ -221,7 +223,7 @@ class UiLogic:
             self.kpi_tor_s.setText(T("off_tap"))
         self.kpi_socks_v.setText(T("on") if self.socks_running else T("off"))
         self.kpi_socks_s.setText(f"127.0.0.1:{self.cfg.socks_port}")
-        prot = T("prot_full") if self.cfg.protect_total else (T("prot_kill") if self.cfg.kill_switch else T("prot_off"))
+        prot = self._prot_label()
         self.kpi_prot_v.setText(prot)
         self.kpi_prot_s.setText(T("total_enable"))
         self.kpi_dns_v.setText(T("on") if self.dns_running else T("off"))
@@ -251,6 +253,14 @@ class UiLogic:
         tail = (self.log_lines[-3:] if getattr(self, "log_lines", None) else [])
         self.dash_logs.setText("\n".join(tail) if tail else T("logs_empty"))
         self.dash_view_logs.setText(f"{T('logs_title')}  →")
+
+    def _prot_label(self) -> str:
+        """Só diz "protegido" se o firewall está confirmado no sistema."""
+        if self.cfg.firewall_on:
+            return self.tr("prot_full" if self.cfg.protect_total else "prot_kill")
+        if self.cfg.protect_total or self.cfg.kill_switch:
+            return self.tr("dns_armed")
+        return self.tr("prot_off")
 
     def dash_dns_sub(self) -> str:
         return {"tor": self.tr("dns_tor"), "local": self.tr("dns_local"),
@@ -438,6 +448,7 @@ class UiLogic:
         else:
             return
         c.save()
+        self._kill_sync()
         _mn = {"rapido": "mode_fast", "anonimo": "mode_anon",
                "censura": "mode_censor", "furtivo": "mode_stealth"}.get(mode, "mode_custom")
         self._push_log(self.tr("mode_applied", m=self.tr(_mn)))
@@ -514,10 +525,7 @@ class UiLogic:
             if self.connected or self.connecting:
                 self._push_log(self.tr("sched_fire_off", t=now))
                 self.disconnect_tor()
-                try:
-                    self.restore_internet()
-                except Exception:
-                    pass
+                self.restore_internet(keep_kill=True)
         rots = [r for r in (self.cfg.sched_rotate or "").split(",") if r]
         if now in rots and ("rot",) + key not in fired:
             fired.add(("rot",) + key)
@@ -588,8 +596,8 @@ class UiLogic:
         self.lbl_proxy_state.setText(T("on") if self.socks_running else T("off"))
         self.lbl_local_enable.setText(T("local_enable"))
         self.lbl_local_desc.setText(T("local_desc"))
-        self.lbl_kill.setText(T("kill_title"))
-        self.lbl_kill_desc.setText(T("kill_desc"))
+        self.lbl_kill.setText(T("kill_title2"))
+        self.lbl_kill_desc.setText(T("kill_desc2"))
         self.lbl_autocon.setText(T("autoconnect"))
         self.lbl_port.setText(T("port"))
         self.btn_socks_start.setText(T("start_proxy"))
@@ -779,7 +787,9 @@ class UiLogic:
         self.lbl_total_desc.setText(T("total_desc"))
         self.lbl_fw_title.setText(T("fw_title"))
         self.lbl_fw_desc.setText(T("fw_desc"))
-        admin = sysprotect.is_admin()
+        if self._admin is None:  # não muda durante a sessão; a consulta é lenta
+            self._admin = sysprotect.is_admin()
+        admin = self._admin
         self.lbl_fw_admin.setText(T("fw_admin") if admin else T("fw_noadmin"))
         self.chk_total.blockSignals(True)
         self.chk_total.setChecked(self.cfg.protect_total)
@@ -891,7 +901,9 @@ class UiLogic:
         if d.exec() != QDialog.DialogCode.Accepted:
             return
         cur, new, conf = d.values()
+        from . import users as _users
         from . import vault as _v
+        uid = (getattr(self.cfg, "current_uid", "") or "").strip()
         try:
             _v.decrypt_obj(cur, self._cfg_dir())
         except _v.BadPassword:
@@ -906,8 +918,14 @@ class UiLogic:
         if new != conf:
             QMessageBox.warning(self, "Anonymous Shield", self.tr("vault_mismatch"))
             return
+        if uid and _users.check_duress(uid, new):
+            # A coação é testada antes no login: senha igual apagaria o perfil.
+            QMessageBox.warning(self, "Anonymous Shield", self.tr("duress_same"))
+            return
         self.cfg.password = new
         self.cfg.save()
+        if uid:
+            _users.set_password_hash(uid, new)
         self._push_log(self.tr("vault_changed"))
 
     def _duress_dialog(self) -> None:
@@ -1152,14 +1170,11 @@ class UiLogic:
         self.btn_vpn_log.setText(T("vpn_log"))
 
     def _adopt_states(self) -> None:
-        if sysprotect.is_our_proxy(self.cfg.socks_port):
-            self.socks_running = True
-        else:
-            self.socks_running = False
-            if self.cfg.protect_total:
-                self.cfg.protect_total = False
+        self.socks_running = False  # o Tor desta sessão ainda não subiu
+        if self.cfg.protect_total and not sysprotect.is_our_proxy(self.cfg.socks_port):
+            self.cfg.protect_total = False
         fw = sysprotect.firewall_active()
-        if fw and not (self.cfg.firewall_on
+        if fw and not self.another and not (self.cfg.firewall_on
                        or (self.cfg.protect_total and self.cfg.use_tor)):
             # Sobrou bloqueio de sessão morta (crash): reverte sozinho.
             for key, arg in sysprotect.net_rescue():
@@ -1167,8 +1182,9 @@ class UiLogic:
             self.cfg.firewall_on = False
             self.cfg.save()
             fw = False
-        if fw != self.cfg.firewall_on:
-            self.cfg.firewall_on = fw
+        self.cfg.firewall_on = self._fw_want = fw
+        if fw:
+            self._push_log(self.tr("fw_still_on"))
         # mescla apps (migra paths antigos absolutos p/ forma %VAR%)
         for a in self.cfg.apps:
             if isinstance(a, dict) and a.get("path"):
@@ -1211,11 +1227,17 @@ class UiLogic:
         w.log_line.connect(self._push_log)
         w.exit_info.connect(self._on_exit_info)
         w.circuit_result.connect(self._on_circuit_result)
+        w.identity_failed.connect(
+            lambda e: self._push_log(self.tr("identity_fail", e=e)))
+        w.status_result.connect(self._on_status_result)
         w.identity_done.connect(lambda: self._push_log(self.tr("log_identity")))
         w.test_result.connect(self._on_test_result)
         self._tor_thread = TorThread(w)
         self._tor_thread.finished.connect(self._tor_thread.deleteLater)
         self._tor_thread.start()
+        if os.name == "nt" and self._fw_want:
+            # O caminho do tor.exe muda a cada execução: renova as permissões.
+            self._fw_toggled(True)
         self._refresh_status()
         self.refresh_texts()
 
@@ -1226,7 +1248,8 @@ class UiLogic:
             # worker velho não pode mais falar com a UI (sinais tardios
             # ressuscitavam "conectando" e derrubavam o app).
             for _sig in ("progress", "connected", "failed", "log_line",
-                         "exit_info", "identity_done", "test_result",
+                         "exit_info", "identity_done", "identity_failed",
+                         "test_result",
                          "circuit_result", "status_result"):
                 try:
                     getattr(w, _sig).disconnect()
@@ -1254,10 +1277,7 @@ class UiLogic:
             self.cfg.save()
             self.disconnect_tor()
             # Parar o Tor com proteção total = internet de volta ao padrão.
-            try:
-                self.restore_internet()
-            except Exception:
-                pass
+            self.restore_internet(keep_kill=True)
         else:
             self.connect_tor()
 
@@ -1282,10 +1302,9 @@ class UiLogic:
         if self.pending_protect:
             self.pending_protect = False
             self._sysproxy_on()
-        if getattr(self, "pending_fw", False):
-            self.pending_fw = False
-            if self.cfg.protect_total and not self.cfg.firewall_on:
-                self._fw_toggled(True)
+        if ((self.cfg.protect_total or self.cfg.kill_switch)
+                and not self.cfg.firewall_on):
+            self._fw_toggled(True)
         # DNSCrypt local/combinado sobe junto com o Tor.
         if (self.cfg.dnscrypt_enabled
                 and self.cfg.dnscrypt_mode in ("local", "combined")
@@ -1299,18 +1318,65 @@ class UiLogic:
         if self._worker is None:
             return
         self.connecting = False
-        self._show_error(msg)
+        self.connected = False
+        self.socks_running = False
+        self.exit_ip = ""
         self._push_log(msg if msg[:1] in "✗✓→●○⚠" else "✗ " + msg)
-        if self.cfg.protect_total or self.cfg.firewall_on:
-            # Tor não subiu com proteção total: sem isso o PC ficava sem
-            # rede (proxy morto + firewall bloqueando). Devolve tudo.
-            try:
-                self.restore_internet()
-            except Exception:
-                pass
-            self._push_log(self.tr("total_auto_off"))
         self._refresh_status()
         self.refresh_texts()
+        self._show_error(self._with_block_note(msg))
+
+    def _with_block_note(self, msg: str) -> str:
+        """Falha fechada: Tor fora do ar NÃO remove proxy nem firewall. Só o
+        usuário libera (botão Restaurar internet)."""
+        if not (self.cfg.protect_total or self.cfg.firewall_on):
+            return msg
+        note = self.tr("fail_closed")
+        self._push_log(note)
+        return f"{msg}\n\n{note}"
+
+    # ---------- vigia: a tela mostra o que o sistema confirma ----------
+    def _monitor_tick(self) -> None:
+        if self.connected and self._worker and not self._worker.alive():
+            self._on_failed(self.tr("tor_died"))
+            return
+        if (self._mon_busy or time.time() - self._mon_t0 < 10
+                or not (self.cfg.protect_total or self.cfg.firewall_on)):
+            return
+        self._mon_busy, self._mon_t0 = True, time.time()
+
+        def job() -> None:
+            res = None
+            try:
+                # Troca em andamento: a leitura seria do estado intermediário.
+                if self._fw_lock.acquire(blocking=False):
+                    try:
+                        res = (sysprotect.firewall_active(),
+                               sysprotect.is_our_proxy(self.cfg.socks_port))
+                    finally:
+                        self._fw_lock.release()
+            finally:
+                self._on_ui(lambda: self._monitor_apply(res))
+        threading.Thread(target=job, daemon=True).start()
+
+    def _monitor_apply(self, res: tuple | None) -> None:
+        self._mon_busy = False
+        if res is None:
+            return
+        fw, proxy = res
+        lost = []
+        if self.cfg.firewall_on and self._fw_want and not fw:
+            self.cfg.firewall_on = self._fw_want = False
+            lost.append(self.tr("lost_fw"))
+        if self.cfg.protect_total and not self.pending_protect and not proxy:
+            self.cfg.protect_total = False
+            lost.append(self.tr("lost_proxy"))
+        if lost:
+            self.cfg.save()
+            for line in lost:
+                self._push_log(line)
+            self.refresh_texts()
+            self._show_error("\n".join(lost))
 
     def _on_exit_info(self, ip: str, is_tor: bool, country: str) -> None:
         if self._worker is None:
@@ -1330,8 +1396,17 @@ class UiLogic:
             w = self._worker
             if w is not None:
                 w.fetch_circuit()
-        except Exception:
-            pass
+                if (os.name != "nt" and self.cfg.firewall_on
+                        and time.time() > getattr(self, "_guard_retry", 0.0)):
+                    # Se o usuário recusar a senha, não pergunta de novo já.
+                    self._guard_retry = time.time() + 300
+                    sysprotect.set_linux_guards(w.guard_ips(), w.trusted_ips())
+                    with self._fw_lock:
+                        if self._fw_want:
+                            sysprotect.refresh_linux_guards()
+                    self._guard_retry = 0.0
+        except Exception as e:  # noqa: BLE001
+            self._push_log(f"✗ {e}"[:200])
         finally:
             try:
                 self._circuit_busy = False
@@ -1341,15 +1416,6 @@ class UiLogic:
     def _on_circuit_result(self, info: list) -> None:
         self._circuit_busy = False
         self.circuit = info or []
-        try:
-            if os.name != "nt":
-                guards = [h.get("ip", "") for c in (info or [])
-                          for h in (c.get("path") or [])[:1]]
-                sysprotect.set_linux_guards(guards)
-                if sysprotect.firewall_active():
-                    sysprotect.refresh_linux_guards()
-        except Exception:
-            pass
         self._render_circuit()
 
     def _current_dns(self) -> str:
@@ -1363,7 +1429,19 @@ class UiLogic:
             elif self.connected:
                 val = self.tr("dns_via_exit")
             else:
-                val = sysprotect.system_dns() or "?"
+                # PowerShell é lento: consulta fora da thread da tela.
+                if not self._dns_busy:
+                    self._dns_busy = True
+
+                    def job() -> None:
+                        found = sysprotect.system_dns() or "?"
+
+                        def done() -> None:
+                            self._dns_busy = False
+                            self._dns_now, self._dns_t0 = found, time.time()
+                        self._on_ui(done)
+                    threading.Thread(target=job, daemon=True).start()
+                return getattr(self, "_dns_now", "") or "…"
             self._dns_now, self._dns_t0 = val, time.time()
             return val
         except (RuntimeError, AttributeError):
@@ -1440,7 +1518,7 @@ class UiLogic:
 
     def _check_status(self) -> None:
         """Check manual: bootstrap (controle) + saída IsTor, com resultado no hero."""
-        if not self.connected:
+        if not self.connected or not self._worker:
             self._push_log(self.tr("check_off"))
             return
         if getattr(self, "_checking", False):
@@ -1453,17 +1531,8 @@ class UiLogic:
             pass
         self.refresh_texts()
 
-        def _job() -> None:
-            from .torctl import TorWorker as _TW
-            w = _TW(self.cfg)
-            self._status_worker = w
-            try:
-                w.status_result.connect(self._on_status_result)
-            except RuntimeError:
-                return
-            w.status_check()
-
-        threading.Thread(target=_job, daemon=True).start()
+        # O worker da sessão é o único que sabe a porta de controle em uso.
+        threading.Thread(target=self._worker.status_check, daemon=True).start()
 
     def _on_status_result(self, info: dict) -> None:
         self._status_worker = None
@@ -1529,10 +1598,7 @@ class UiLogic:
         self.cfg.save()
         self._push_log(self.tr("log_cancelled"))
         self.disconnect_tor(silent=True)
-        try:
-            self.restore_internet()
-        except Exception:
-            pass
+        self.restore_internet(keep_kill=True)
         self.refresh_texts()
 
     # ---------- tick (fases, stall, tor.log) ----------
@@ -1565,6 +1631,7 @@ class UiLogic:
 
     def _tick(self) -> None:
         pct = int(self.progress * 100)
+        self._monitor_tick()
         self._power_text()
         try:
             self.btn_onion.set_state(
@@ -1642,21 +1709,12 @@ class UiLogic:
         # banda ao vivo (a cada ~2s, só conectado)
         try:
             self._bw_n = getattr(self, "_bw_n", 0) + 1
-            if self.connected and self._bw_n % 4 == 0:
-                from .torctl import HAVE_STEM
-                if HAVE_STEM:
-                    from stem.control import Controller as _Ctl
-                    _ctl_port = getattr(getattr(self, "_worker", None), "_ctl_port", 9151)
-                    with _Ctl.from_port(port=_ctl_port) as _ctl:
-                        _ctl.authenticate()
-                        _r = int(_ctl.get_info("traffic/read") or 0)
-                        _wr = int(_ctl.get_info("traffic/written") or 0)
-                    _prev = getattr(self, "_bw_prev", None)
-                    if _prev:
-                        self.spark.push(max(0, (_r - _prev[0]) / 2.0),
-                                        max(0, (_wr - _prev[1]) / 2.0))
-                    self._bw_prev = (_r, _wr)
-        except Exception:
+            if (self.connected and self._worker and self._bw_n % 4 == 0
+                    and not self._bw_busy):
+                self._bw_busy = True
+                threading.Thread(target=self._bw_job, args=(self._worker,),
+                                 daemon=True).start()
+        except (RuntimeError, AttributeError):
             pass
         # rotação automática de IP
         try:
@@ -1691,6 +1749,8 @@ class UiLogic:
                 if path and os.path.exists(path):
                     try:
                         size = os.path.getsize(path)
+                        if size < self._tor_log_off:
+                            self._tor_log_off = 0  # log apagado/recriado
                         if size > self._tor_log_off:
                             with open(path, "rb") as f:
                                 f.seek(self._tor_log_off)
@@ -1732,6 +1792,27 @@ class UiLogic:
                     self.scan_out.appendPlainText(item.rstrip("\n"))
             except Exception:
                 pass
+
+    def _bw_job(self, w: TorWorker) -> None:
+        """Lê o tráfego pela porta de controle, fora da thread da tela."""
+        cur = None
+        try:
+            from stem.control import Controller as _Ctl
+            with _Ctl.from_port(port=w._ctl_port) as ctl:
+                ctl.authenticate()
+                cur = (int(ctl.get_info("traffic/read")),
+                       int(ctl.get_info("traffic/written")))
+        except Exception:  # noqa: BLE001 — gráfico é acessório
+            pass
+
+        def done() -> None:
+            self._bw_busy = False
+            prev = getattr(self, "_bw_prev", None)
+            if cur and prev:
+                self.spark.push(max(0, (cur[0] - prev[0]) / 2.0),
+                                max(0, (cur[1] - prev[1]) / 2.0))
+            self._bw_prev = cur
+        self._on_ui(done)
 
     # ---------- ações das páginas ----------
     def _save_cfg(self) -> None:
@@ -1777,16 +1858,10 @@ class UiLogic:
             return
         if len(valid) != len(lines):
             self._push_log(self.tr("log_br_invalid", n=len(lines) - len(valid)))
-        if self.cfg.bridge_preset in ("snowflake", "webtunnel"):
-            try:
-                from .torctl import TorWorker as _TW
-                _w = self._worker or _TW(self.cfg)
-                has_pt = bool(_w._pt_line())
-            except Exception:
-                has_pt = False
-            if not has_pt:
-                self._push_log(self.tr("log_br_no_pt", p=self.cfg.bridge_preset))
-                return
+        _, missing = (self._worker or TorWorker(self.cfg)).pt_lines(valid)
+        if missing:
+            self._push_log(self.tr("log_br_no_pt", p=", ".join(missing)))
+            return
         self.cfg.bridges = valid
         if not self.cfg.bridges_enabled:
             self.cfg.bridges_enabled = True
@@ -1803,6 +1878,17 @@ class UiLogic:
     def _kill_toggled(self, v: bool) -> None:
         self.cfg.kill_switch = bool(v)
         self.cfg.save()
+        self._kill_sync()
+        self.refresh_texts()
+
+    def _kill_sync(self) -> None:
+        """Leva o kill-switch p/ o firewall. Sem Tor fica armado e entra em
+        vigor ao conectar (ver _on_connected)."""
+        if self.cfg.kill_switch:
+            if self.connected and not self.cfg.firewall_on:
+                self._fw_toggled(True)
+        elif self._fw_want and not self.cfg.protect_total:
+            self._fw_toggled(False)
 
     def _autocon_toggled(self, v: bool) -> None:
         self.cfg.auto_connect = bool(v)
@@ -1995,7 +2081,8 @@ cert_refresh_delay = 240
                 ips = sysprotect.dns_via_stub(host, port)
                 self._on_ui(lambda: self.lbl_dns_result.setText(f"✓ {host}: {', '.join(ips)}"))
             except Exception as e:  # noqa: BLE001
-                self._on_ui(lambda: self.lbl_dns_result.setText(f"✗ {e}"))
+                err = f"✗ {e}"  # `e` deixa de existir ao sair do except
+                self._on_ui(lambda: self.lbl_dns_result.setText(err))
         threading.Thread(target=job, daemon=True).start()
 
     # ---------- proteção total ----------
@@ -2010,44 +2097,46 @@ cert_refresh_delay = 240
             self.cfg.save()
             if self.connected and self.socks_running:
                 self._sysproxy_on()
+            elif self.connected:
+                self.socks_running = True
+                self._push_log(self.tr("log_socks_on", p=self.cfg.socks_port))
+                self._sysproxy_on()
             else:
                 self.pending_protect = True
-                if not self.connected:
-                    self.connect_tor()
-                elif not self.socks_running:
-                    self.socks_running = True
-                    self._push_log(self.tr("log_socks_on", p=self.cfg.socks_port))
-                    self._sysproxy_on()
+                self.connect_tor()
             # Tudo pelo Tor ou sem internet: bloqueia o resto no firewall.
-            if not self.cfg.firewall_on and self.cfg.protect_total:
-                if os.name != "nt" and not self.connected:
-                    # Linux: sem guardas conhecidos o nft travaria o bootstrap;
-                    # aplica após conectar (ver _on_connected).
-                    self.pending_fw = True
-                else:
-                    self._fw_toggled(True)
+            # Linux: sem guardas conhecidos o nft travaria o bootstrap, então
+            # aplica após conectar (ver _on_connected).
+            if (not self.cfg.firewall_on and self.cfg.protect_total
+                    and (os.name == "nt" or self.connected)):
+                self._fw_toggled(True)
         else:
             self.cfg.protect_total = False
             self.pending_protect = False
             self.cfg.save()
-            prev = self.cfg.prev_proxy
-            if isinstance(prev, dict):
-                from .config import SysProxy as _SP
-                prev = _SP(**prev)
-            sysprotect.restore_proxy(prev) if prev else sysprotect.restore_proxy(sysprotect.SysProxy())
-            if self.cfg.firewall_on:
-                try:
-                    sysprotect.firewall_unblock()
-                except Exception:
-                    pass
-                self.cfg.firewall_on = False
-                self.cfg.save()
+            self._proxy_off()
+            if self._fw_want and not (self.cfg.kill_switch and self.connected):
+                self._fw_toggled(False)
         self.refresh_texts()
+
+    def _proxy_off(self) -> None:
+        """Devolve o proxy anterior e esquece dele (não reaplicar depois)."""
+        prev = self.cfg.prev_proxy
+        if isinstance(prev, dict):
+            prev = SysProxy(**prev)
+        try:
+            if prev or sysprotect.is_our_proxy(self.cfg.socks_port):
+                sysprotect.restore_proxy(prev or sysprotect.SysProxy())
+        except Exception as e:  # noqa: BLE001
+            self._push_log(f"✗ {e}"[:300])
+        self.cfg.prev_proxy = None
+        self.cfg.save()
 
     def _sysproxy_on(self) -> None:
         try:
             prev = sysprotect.set_proxy(self.cfg.socks_port)
-            self.cfg.prev_proxy = {"enabled": prev.enabled, "server": prev.server, "bypass": prev.bypass}
+            if not sysprotect.is_local_tor_proxy(prev):
+                self.cfg.prev_proxy = {"enabled": prev.enabled, "server": prev.server, "bypass": prev.bypass}
             self.cfg.save()
             self._push_log(self.tr("w_fw_allowed") if False else f"✓ socks=127.0.0.1:{self.cfg.socks_port}")
         except Exception as e:  # noqa: BLE001
@@ -2055,13 +2144,11 @@ cert_refresh_delay = 240
             # Rollback total: sem proxy não há proteção total — desliga
             # também o firewall p/ não travar a net com flag apagado.
             self.cfg.protect_total = False
-            try:
-                sysprotect.firewall_unblock()
-            except Exception:
-                pass
-            self.cfg.firewall_on = False
             self.cfg.save()
+            if self._fw_want and not self.cfg.kill_switch:
+                self._fw_toggled(False)
             self._push_log(self.tr("total_rollback"))
+            self._show_error(self.tr("total_rollback"))
         self.refresh_texts()
 
     def _fw_tor_exes(self) -> list:
@@ -2081,54 +2168,68 @@ cert_refresh_delay = 240
         return out
 
     def _fw_toggled(self, v: bool) -> None:
-        extras_base = self._fw_tor_exes()
+        extras = self._fw_tor_exes()
         if self.dns_running and self.cfg.dnscrypt_bin.strip():
-            extras_base.append(self.cfg.dnscrypt_bin.strip())
-        extras_base += [e for e in getattr(self, "vpn_exes", []) if e.strip()]
+            extras.append(self.cfg.dnscrypt_bin.strip())
+        extras += [e for e in getattr(self, "vpn_exes", []) if e.strip()]
 
-        def job(on: bool, extras: list) -> None:
-            outcome = {"ok": True, "kind": "ok", "detail": ""}
-            try:
-                if on:
-                    sysprotect.firewall_block(";".join(extras))
-                    sysprotect.firewall_block(";".join(extras))
-                    outcome.update(ok=True, kind="on", detail=str(len(extras)))
-                else:
-                    sysprotect.firewall_unblock()
-                    outcome.update(ok=True, kind="off")
-            except PermissionError:
-                outcome.update(ok=False, kind="noadmin")
-            except Exception as e:  # noqa: BLE001
-                outcome.update(ok=False, kind="err", detail=f"✗ {e}"[:300])
+        on = self._fw_want = bool(v)
+        worker = self._worker
 
-            def _apply() -> None:
+        def job() -> None:
+            err = ""
+            with self._fw_lock:
+                if self._fw_want != on:
+                    return  # um clique mais novo já decidiu o contrário
                 try:
-                    if outcome["kind"] == "on":
-                        if not self.cfg.protect_total:
-                            # Usuário desligou (ou rollback) enquanto o job rodava:
-                            # desfaz em vez de deixar meio-ligado.
-                            try:
-                                sysprotect.firewall_unblock()
-                            except Exception:
-                                pass
-                            self.cfg.firewall_on = False
-                        else:
-                            self.cfg.firewall_on = True
-                            if outcome["detail"] not in ("", "0"):
-                                self._push_log(self.tr("fw_vpn_extra", n=outcome["detail"]))
-                    elif outcome["kind"] == "off":
-                        self.cfg.firewall_on = False
-                    elif outcome["kind"] == "noadmin":
-                        self._push_log(self.tr("fw_noadmin"))
-                        self.cfg.firewall_on = False
+                    if on:
+                        if os.name != "nt" and worker is not None:
+                            sysprotect.set_linux_guards(
+                                worker.guard_ips(), worker.trusted_ips())
+                        sysprotect.firewall_block(";".join(extras))
                     else:
-                        self._push_log(outcome["detail"])
-                    self.cfg.save()
-                    self.refresh_texts()
-                except (RuntimeError, AttributeError):
-                    pass
-                    self._on_ui(_apply)
-        threading.Thread(target=job, args=(bool(v), list(extras_base)), daemon=True).start()
+                        sysprotect.firewall_unblock()
+                except PermissionError:
+                    err = self.tr("fw_noadmin")
+                except Exception as e:  # noqa: BLE001
+                    err = f"✗ {e}"[:300]
+                try:
+                    active = sysprotect.firewall_active()
+                except Exception as e:  # noqa: BLE001
+                    active, err = False, err or f"✗ {e}"[:300]
+                # Ainda com a trava: os resultados chegam na ordem real.
+                self._on_ui(lambda: self._fw_apply(on, active, err))
+        threading.Thread(target=job, daemon=True).start()
+
+    def _fw_apply(self, on: bool, active: bool, err: str) -> None:
+        """Resultado do firewall na thread da tela: vale o estado REAL."""
+        self.cfg.firewall_on = active
+        if self._fw_want != on:
+            # Mudaram de ideia enquanto o job rodava: segue o último pedido.
+            self.cfg.save()
+            if active != self._fw_want:
+                self._fw_toggled(self._fw_want)
+            return
+        self._fw_want = active
+        msg = ""
+        if on and active:
+            self._push_log(self.tr("fw_on_ok"))
+        elif on:
+            # Sem firewall não há proteção: desfaz tudo e avisa, em vez de
+            # mostrar "ligado" com o tráfego direto liberado.
+            msg = f"{self.tr('fw_not_on')}\n{err}".strip()
+            self.cfg.kill_switch = False
+            if self.cfg.protect_total:
+                self.cfg.protect_total = False
+                self.pending_protect = False
+                self._proxy_off()
+        elif active:
+            msg = f"{self.tr('fw_not_off')}\n{err}".strip()
+        self.cfg.save()
+        self.refresh_texts()
+        if msg:
+            self._push_log(msg.replace("\n", " "))
+            self._show_error(msg)
 
     def _render_apps(self) -> None:
         from .widgets import ToggleSwitch
@@ -2205,6 +2306,15 @@ cert_refresh_delay = 240
         if not en:
             self._push_log(self.tr("app_disabled", n=name))
             return
+        if not sysprotect.forces_proxy(path) and not self.cfg.firewall_on:
+            # Sem firewall, um app que ignore ALL_PROXY sai com o IP real.
+            from PyQt6.QtWidgets import QMessageBox
+            ans = QMessageBox.question(
+                self, "Anonymous Shield", self.tr("app_may_leak", n=name),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ans != QMessageBox.StandardButton.Yes:
+                return
         try:
             how = sysprotect.launch_with_proxy(
                 path, sysprotect.app_socks_port(i))
@@ -2406,7 +2516,7 @@ cert_refresh_delay = 240
 
     # ---------- update ----------
     def _show_licenses(self) -> None:
-        from PyQt6.QtWidgets import QComboBox, QDialog, QPlainTextEdit, QVBoxLayout
+        from PyQt6.QtWidgets import QComboBox, QDialog, QPlainTextEdit
         files = sysprotect.license_files()
         d = QDialog(self)
         d.setWindowTitle(self.tr("about_title"))
@@ -2574,7 +2684,7 @@ cert_refresh_delay = 240
             self.lbl_upd_status.setText(self.tr("upd_nofrozen"))
             return
         base = os.path.basename(name)
-        if base not in getattr(self, "_upd_verified", set()):
+        if base not in self._upd_verified:
             self.lbl_upd_status.setText(self.tr("upd_unverified"))
             return
         try:
@@ -2584,7 +2694,14 @@ cert_refresh_delay = 240
             if not os.path.exists(src):
                 self.lbl_upd_status.setText(self.tr("upd_noupdate"))
                 return
-            dst = os.path.abspath(_sys.argv[0])
+            import hashlib as _hl
+            with open(src, "rb") as f:
+                if _hl.file_digest(f, "sha256").hexdigest() != self._upd_verified[base]:
+                    # Trocado no disco depois do download.
+                    self._upd_verified.pop(base, None)
+                    self.lbl_upd_status.setText(self.tr("upd_bad_hash"))
+                    return
+            dst = os.path.abspath(_sys.executable)
             bat = os.path.join(data, "update-apply.bat")
             with open(bat, "w", encoding="utf-8") as f:
                 f.write("@echo off\n"
@@ -2658,6 +2775,7 @@ cert_refresh_delay = 240
             _, data = app_dirs()
             dest = os.path.join(data, os.path.basename(name))
             with requests.get(url, stream=True, timeout=60,
+                              proxies=self._upd_proxies(),
                               headers={"User-Agent": f"AnonymousShield/{__version__}"}) as r:
                 r.raise_for_status()
                 h = _hl.sha256()
@@ -2683,7 +2801,7 @@ cert_refresh_delay = 240
                 return
             if expect:
                 try:
-                    self._upd_verified.add(os.path.basename(name))
+                    self._upd_verified[os.path.basename(name)] = digest.lower()
                 except (RuntimeError, AttributeError):
                     pass
             tail = "\n" + (self.tr("upd_verified") if expect else self.tr("upd_nosums"))
@@ -2895,10 +3013,12 @@ cert_refresh_delay = 240
         import socket as _s
         q = self._scan_q
         host = target.split("/")[0].strip("[]")
-        try:
-            rhost = _s.gethostbyaddr(host)[0]
-        except OSError:
-            rhost = "?"
+        rhost = "?"
+        if not via_tor:  # DNS reverso sairia por fora do Tor
+            try:
+                rhost = _s.gethostbyaddr(host)[0]
+            except OSError:
+                pass
         q.put(f"# {host} ({rhost}) via={'Tor' if via_tor else 'direto'}\n")
         if via_tor and not tor_reachable_host(host):
             q.put(self.tr("scan_tor_local") + "\n")
@@ -3020,22 +3140,21 @@ cert_refresh_delay = 240
                 self._push_log(f"✗ {e}")
 
     # ---------- menu/geral ----------
-    def _save_cfg(self) -> None:
-        self.cfg.save()
-
     def open_data_folder(self) -> None:
         from .config import app_dirs
         _, data = app_dirs()
         QDesktopServices.openUrl(QUrl.fromLocalFile(data))
         self._push_log(self.tr("log_data_opened", p=data))
 
-    def restore_internet(self) -> None:
+    def restore_internet(self, *, keep_kill: bool = False) -> None:
         """Botão de emergência: volta a internet ao padrão (pré-Anonymous Shield).
 
         Restaura o proxy anterior (ou desliga o proxy local 127.0.0.1),
         apaga as regras AnonShield-BlockAll/Allow e limpa os flags
         protect_total/firewall_on/kill_switch. Não mexe em idioma/tema.
+        `keep_kill`: mantém o kill-switch armado p/ a próxima conexão.
         """
+        self._fw_want = False
         prev = self.cfg.prev_proxy
         try:
             res = sysprotect.emergency_restore(prev)
@@ -3048,22 +3167,15 @@ cert_refresh_delay = 240
             self.pending_protect = False
         except (RuntimeError, AttributeError):
             pass
-        self.cfg.firewall_on = False
-        self.cfg.kill_switch = False
+        # Se o bloqueio não saiu (ex. sem admin), a tela continua dizendo.
+        self.cfg.firewall_on = self._fw_want = str(res.get("firewall")).startswith("falha")
+        if not keep_kill:
+            self.cfg.kill_switch = False
         self.cfg.prev_proxy = None
         try:
             self.cfg.save()
         except Exception:
             pass
-        for chk in ("chk_total", "chk_fw", "chk_kill"):
-            try:
-                w = getattr(self, chk, None)
-                if w is not None:
-                    w.blockSignals(True)
-                    w.setChecked(False)
-                    w.blockSignals(False)
-            except (RuntimeError, AttributeError):
-                pass
         p, f = res.get("proxy", "?"), res.get("firewall", "?")
         bad = str(p).startswith("falha") or str(f).startswith("falha")
         msg = self.tr("net_restore_fail" if bad else "net_restore_ok", p=p, f=f)
@@ -3150,7 +3262,13 @@ cert_refresh_delay = 240
         try:
             # Sempre devolve a internet ao sair (mesmo se os flags já
             # estiverem falsos por crash anterior): proxy + firewall.
-            sysprotect.emergency_restore(getattr(self.cfg, "prev_proxy", None))
+            # Uma 2ª janela não pode derrubar a proteção da 1ª.
+            if not self.another:
+                self._fw_want = False
+                sysprotect.emergency_restore(getattr(self.cfg, "prev_proxy", None))
+                self.cfg.prev_proxy = None
+                self.cfg.protect_total = self.cfg.firewall_on = False
+                self.cfg.save()
         except Exception:
             pass
         try:
@@ -3172,4 +3290,4 @@ cert_refresh_delay = 240
                     proc.kill()
         except Exception:
             pass
-        super().closeEvent(event)
+        event.accept()  # mixin: super() aqui não chega ao QMainWindow
