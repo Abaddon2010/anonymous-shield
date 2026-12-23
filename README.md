@@ -1,26 +1,42 @@
-# 🛡️ Anonymous Shield — Tor client for desktop (Windows)
+# 🛡️ Anonymous Shield — Tor client for Windows and Linux
 
-**Tor** client for Windows built with **Python + PyQt6 + official tor**,
-inspired by Orbot: onion button with real bootstrap progress, exit IP/country,
-bridges (obfs4/snowflake/webtunnel), upstream proxy, local SOCKS, DNSCrypt,
-total protection (Windows proxy + firewall kill-switch), and in-app updates.
+Anonymous Shield connects your computer to the **Tor** network, so websites see
+Tor's IP address instead of yours. It can protect a single browser or the whole
+computer. Built with Python, PyQt6 and the official Tor; inspired by Orbot.
+The Linux version is in beta.
 
-> **Status:** v1.8.5 and earlier have serious kill-switch and account bugs (see the
-> [changelog](anonymous-shield/CHANGELOG.md)). For real anonymity while browsing,
-> prefer [Tor Browser](https://www.torproject.org/download/): this app hides your
-> IP, but ordinary browsers remain identifiable by fingerprint.
+> **Use version 1.9.0 or later.** Earlier versions could show the kill-switch as
+> on when it wasn't blocking anything (see the
+> [changelog](anonymous-shield/CHANGELOG.md)).
+>
+> **For anonymous browsing, prefer
+> [Tor Browser](https://www.torproject.org/download/).** This app hides your IP,
+> but sites can still recognize an ordinary browser by its settings
+> (fingerprinting) and by the accounts you log in to.
 
-🌍 **50 languages supported** (PT-BR/EN/ES fully translated, the rest via
-English fallback) — **more translations rolling out.**
+🌍 **Languages:** Portuguese (Brazil), English and Spanish are complete. Arabic,
+Chinese, Dutch, French, German, Hindi, Italian, Japanese, Russian and Turkish
+are mostly translated. Another 37 can be selected, but still show English.
 
 > **Tor™** is a trademark of The Tor Project, Inc. — this product is **not**
 > affiliated with or endorsed by them. Official site: https://www.torproject.org/
 
 ## 📥 Download
 
-Go to [**Releases**](../../releases) and grab `AnonymousShield.exe` from the
-version you want (automatically built by GitHub Actions on every `v*` tag).
-No Python install needed: PyQt6, Tor and transports ship embedded.
+Get the latest version from [**Releases**](../../releases/latest):
+
+| System | File |
+|---|---|
+| Windows, installer | `AnonymousShield-Setup-<version>.exe` |
+| Windows, portable (no install) | `AnonymousShield.exe` |
+| Debian/Ubuntu (beta) | `anonymous-shield_<version>_amd64.deb` ([how to install](#-linux-debianubuntu--beta)) |
+
+- On Windows, Python and Tor are already included.
+- To use the kill-switch on Windows, right-click the app and choose **Run as
+  administrator**.
+- The Windows files aren't digitally signed, so Windows may show an "unknown
+  publisher" warning. To check a download, compare its SHA-256 with
+  `SHA256SUMS.txt` on the release page.
 
 ## 🎭 How it works
 
@@ -55,9 +71,10 @@ instead of yours.
 - **Internet stopped working?** If Tor drops while the kill-switch is on, your
   internet stays blocked on purpose, so your real IP doesn't leak. Wait for Tor
   to come back, or click **Restore internet** on the **Diagnostics** page.
-- **Tor blocked on your network?** Turn on a **bridge** 🌉, which disguises
-  your Tor connection. With the kill-switch on, use **obfs4**: snowflake and
-  webtunnel don't work with it.
+- **Tor blocked on your network?** Use a **bridge** 🌉, which disguises your Tor
+  connection. Get one at [bridges.torproject.org](https://bridges.torproject.org/)
+  and paste it on the **Bridges** page. With the kill-switch on, use **obfs4**:
+  snowflake and webtunnel don't work with it.
 - **Apps like Discord and Telegram** may ignore Tor and show your real IP
   unless the kill-switch is on.
 - **On Windows, the kill-switch has a gap:** programs that already have their
@@ -66,8 +83,8 @@ instead of yours.
 
 ## 🧪 Experimental — help wanted
 
-- **VPN (Tor-over-VPN / own OpenVPN):** ⚠️ feature **not yet field-validated**
-  — if you test it, [open an issue](../../issues) with the result
+- **VPN (your own OpenVPN, with Tor running through it):** ⚠️ **not yet tested
+  in real use**. If you try it, [open an issue](../../issues) with the result
   (provider, mode, worked or not). Testers welcome!
 - Like the project and want this and other features to evolve?
   ☕ **[Donate via PayPal](https://www.paypal.com/donate/?hosted_button_id=U9K49V44Q7PAE)** — any
@@ -76,36 +93,46 @@ instead of yours.
 ## ✨ What each page does
 
 - **Dashboard** — overview: Tor status, exit IP and quick actions.
-- **Tor** — connect/disconnect and follow bootstrap progress.
-- **Total protection** — Windows proxy + firewall kill-switch (Tor or nothing).
-- **Apps** — choose which apps use Tor; open programs through Tor.
-- **Bridges** — anti-censorship transports (obfs4, snowflake, webtunnel).
-- **Upstream** — provider/VPN proxy before Tor.
-- **DNS** — DNS over Tor or local DNSCrypt (🧪 experimental).
-- **VPN** — own OpenVPN over Tor (🧪 experimental, unvalidated).
-- **Scanner** — network/port scan (nmap or built-in) (🧪 experimental).
-- **Logs** — app events + Tor log, with **never-store-logs** mode.
-- **Diagnostics** — tests, leak check and internet restore.
-- **Update** — update the app via GitHub release or URL.
-- **About** — version, attribution and full license texts.
-- **Local accounts** — optional profiles with saved preferences, per-user
-  encrypted vault and separate Tor data (or guest mode, no password).
-- **Duress password** — fake password that wipes the profile and opens an
-  empty guest session (against coercion).
+- **Tor** — connect, disconnect, follow the progress and pick a ready-made mode.
+- **Total** — protect the whole computer: system proxy + kill-switch.
+- **Apps** — open programs through Tor and run the leak test.
+- **Bridges** — get around networks that block Tor (obfs4, snowflake, webtunnel).
+- **Upstream** — connect to Tor through another proxy.
+- **DNSCrypt** — encrypted DNS; needs `dnscrypt-proxy`, downloaded separately
+  (🧪 experimental).
+- **VPN** — run Tor through your own OpenVPN; needs OpenVPN installed and your
+  provider's `.ovpn` file (🧪 experimental, untested in real use).
+- **Scanner** — network/port scan, with nmap or built-in (🧪 experimental).
+- **Logs** — app and Tor events, with a **never-store-logs** mode.
+- **Diagnostics** — connection tests and **Restore internet**.
+- **Update** — check for new versions and download them.
+- **About** — version, credits and license texts.
 
-(Hover any sidebar item in the app for the same hint in your language.)
+(Hover any sidebar item in the app for a hint.)
+
+### Local accounts (optional)
+
+- Each account has its own saved preferences, encrypted vault and Tor data. You
+  can also use the app without an account or password.
+- Three wrong passwords in a row lock the account for 5 minutes.
+- **Duress password:** a second password for when someone forces you to log in.
+  It **permanently erases** the account and opens an empty guest session.
 
 ## 🐧 Linux (Debian/Ubuntu — beta)
 
-**Via .deb (recommended):** grab `anonymous-shield_*_amd64.deb` from
-[**Releases**](../../releases) and `sudo apt install ./*.deb` (resolves
-deps automatically). Installs to `/opt`, adds a menu shortcut, and uses
-the **system Tor** — no embedded binary on Linux.
-
-**From source (minimal/server installs also need Qt system libs):**
+**With the .deb (recommended):** download `anonymous-shield_<version>_amd64.deb`
+from [**Releases**](../../releases/latest), then run this in the download folder:
 
 ```bash
-sudo apt install -y tor obfs4proxy python3-pyqt6 python3-pip python3-venv \
+sudo apt install ./anonymous-shield_*_amd64.deb
+```
+
+It installs what it needs, adds a menu shortcut and uses your **system's Tor**.
+
+**From source:**
+
+```bash
+sudo apt install -y tor obfs4proxy nftables python3-pip python3-venv \
   libgl1 libegl1 libxkbcommon0 libdbus-1-3 libfontconfig1 fonts-dejavu-core
 git clone https://github.com/Abaddon2010/anonymous-shield.git
 cd anonymous-shield/anonymous-shield
@@ -113,66 +140,84 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python3 main.py
 ```
-(`libgl1…` = system Qt libs that pip's PyQt6 needs; without them you get
-`ImportError: libGL.so`. Prefer the `.deb` — apt resolves it all.)
 
-Linux firewall kill-switch uses **nftables** (root via pkexec) with an
-allowlist of Tor's guards; system proxy via GNOME. Snowflake and webtunnel are
-incompatible with the kill-switch (dynamic addresses / DNS).
+(If you see `ImportError: libGL.so`, one of the `lib…` packages above is missing.)
+
+**Limits on Linux:**
+
+- **Protect the whole computer** sets the proxy through **GNOME** settings. On
+  other desktops, connect first, turn on **Total block (kill-switch)** on the
+  **Total** page and open your browser with **Open with Tor**.
+- The kill-switch uses **nftables** and asks for the administrator password.
+- `obfs4proxy` only handles obfs4 bridges. Snowflake and webtunnel need
+  `lyrebird`, installed separately.
+- The leak test button only works on Windows for now.
 
 ## 🛡 Leak protection
 
-Real IP can escape Tor three ways — **WebRTC** (browser leaks IP via STUN),
-**DNS** (queries outside the tunnel, incl. browser DoH bypassing proxy) and
-**unproxied apps** (Chrome ignores env vars). This app reduces all three:
+Your real IP can escape Tor in three ways: **WebRTC** (video-call technology
+built into browsers), **DNS** (the lookup of site names) and **programs that
+ignore the proxy**. The app reduces all three:
 
-- **Dedicated profiles** — Chromium forced via `--proxy-server` + Tor profile;
-  Firefox via `user.js` (WebRTC off, DoH off, remote DNS over SOCKS).
-- **Per-app** — each program gets its own SOCKS port + switch. Only browsers can
-  be *forced* through Tor; others (Discord, Telegram…) may ignore it, so the app
-  asks before opening them unless the firewall is on.
-- **🧱 Kill-switch** — firewall drops everything that isn't Tor
-  (Windows: default outbound action set to block + allow Tor, DNS blocked;
-  Linux: nftables guard allowlist). **Fails closed:** if Tor dies, internet stays
-  blocked until Tor is back or you press *Restore internet*.
-  *Limits on Windows:* programs that already have their own outbound *allow*
-  rule (e.g. some Microsoft Store apps) can still get out; snowflake and
-  webtunnel bridges need DNS, so they don't work with the firewall on.
-- **Leak test button** — opens `ipleak.net` in the locked-down browser so
-  you can *see* nothing leaks (IP, DNS, WebRTC).
-- **🥷 Stealth mode** (Tor page, 1 click) — VPN + obfs4 + never-store-logs
-  against ISP snooping.
+- **Separate browser profiles** — **Open with Tor** starts Chrome, Edge, Brave,
+  Firefox and similar browsers with their own Tor profile, WebRTC restricted
+  and DNS sent through Tor. Your normal profile isn't touched.
+- **Other programs** — only browsers can be *forced* through Tor. Others
+  (Discord, Telegram…) may ignore it, so the app asks before opening them
+  unless the kill-switch is on.
+- **🧱 Kill-switch** — the firewall blocks what isn't Tor. If Tor drops, the
+  internet **stays blocked** until Tor is back. Disconnecting, closing the app
+  or clicking **Restore internet** removes the block.
+- **Leak test** (**Apps** page, Windows) — opens `ipleak.net` in the Tor browser
+  profile, so you can check which IP and DNS servers sites see.
+- **🥷 Stealth mode** (**Tor** page) — combines VPN, obfs4 and never-store-logs to
+  hide Tor use from your internet provider. Set up your VPN and add obfs4
+  bridges first; the VPN part is still experimental.
+
+**What can still get through:**
+
+- On Windows, programs that already have their own outbound *allow* rule in the
+  firewall (e.g. some Microsoft Store apps).
+- VPN programs the app detects on Windows, which are allowed so that Tor can run
+  through them.
+- Anything you reveal yourself, such as logging in to an account.
 
 ## 🔄 Tor refresh policy
 
-Bundled Tor comes from the official **Tor Expert Bundle** (Windows) and
-system packages (Linux). Because an outdated Tor is a real security risk:
+An outdated Tor is a security risk. Linux uses the system's `tor`, updated by
+apt. The Windows version includes Tor from the official **Tor Expert Bundle**:
 
-- Check for Tor security releases **every ~2 months** at
-  https://www.torproject.org/download/tor/ and
-  https://blog.torproject.org/.
-- Windows refresh: check the Expert Bundle's signature (key
-  `EF6E286DDA85EA2A4BA7DE684E2C6E8793298290`), replace `tor/`, `data/` and
+- A [monthly check](.github/workflows/tor-check.yml) on GitHub Actions compares
+  it with the latest stable Tor and fails when it is outdated.
+- To update it: download the
+  [Expert Bundle](https://www.torproject.org/download/tor/), check its signature
+  (key `EF6E286DDA85EA2A4BA7DE684E2C6E8793298290`), replace `tor/`, `data/` and
   `docs/` in `anonymous-shield/vendor/`, update `TOR_VERSION` and `TOR_SHA256`
-  (hash of `tor.exe`), rebuild, tag a release.
-- Linux needs nothing (uses distro `tor` via apt).
-- The Update page shows the bundled Tor version (`Tor x.y.z`).
+  (hash of `tor.exe`), then publish a new version.
+- The app's **Update** page shows the Tor version in use.
 
 ## 📁 Layout
 
 ```
-anonymous-shield/   app (main.py, anonshield/, assets/, vendor/, tests/)
-  vendor/           official tor.exe + lyrebird/conjure + GeoIP + licenses
-.github/workflows/ exe build + automatic Release
-LICENSE / LICENSE-APACHE   dual-licensed code: Apache-2.0 OR GPL-3.0
+anonymous-shield/     app (main.py, anonshield/, assets/, vendor/, tests/)
+  vendor/             official Tor for Windows, lyrebird/conjure, GeoIP, licenses
+packaging/            .deb build script and release notes
+docs/images/          README images
+.github/workflows/    tests, builds, releases and the monthly Tor check
+LICENSE, LICENSE-APACHE   own code: Apache-2.0 or GPL-3.0, your choice
 ```
 
-## 🔨 Run from source / build
+## 🔨 Run from source / build (Windows)
 
 ```bash
 cd anonymous-shield
 pip install -r requirements.txt
-python main.py            # run
+python main.py                       # run
+
+pip install pytest
+python -m pytest tests -q            # test
+
+pip install pyinstaller
 python -m PyInstaller --noconfirm AnonymousShield.spec   # build the exe
 ```
 
@@ -193,5 +238,5 @@ python -m PyInstaller --noconfirm AnonymousShield.spec   # build the exe
 
 Own code under **dual license Apache-2.0 / GPL-3.0** (see `LICENSE-APACHE`
 and `LICENSE`). Bundles third-party software: Tor (BSD-3-clause),
-OpenSSL (Apache-2.0), libevent, zlib — full texts on the app's **About**
+OpenSSL (Apache-2.0), libevent, zlib, lyrebird and conjure — full texts on the app's **About**
 page and under `anonymous-shield/vendor/docs/`.

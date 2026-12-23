@@ -23,7 +23,7 @@ bootstrap + `IsTor:true` on the same machine/network.
   ⟳ Update (GitHub API + SHA-256 + restart), ⓘ About (full license texts)
 - ⏰ Scheduler + IP auto-rotation, profile backup (ZIP), local users with
   AES-256-GCM vault, ☰ draggable sidebar, light/dark theme, **50 languages**
-  (PT-BR/EN/ES complete, rest via EN fallback), single instance
+  (PT-BR/EN/ES complete, 10 mostly translated, rest shown in English), single instance
 
 ## Run from source
 
@@ -42,14 +42,15 @@ python -m PyInstaller --noconfirm AnonymousShield.spec
 ## 🐧 Linux (Debian/Ubuntu — beta)
 
 ```bash
-sudo apt install -y tor obfs4proxy python3-pyqt6 python3-pip python3-venv
+sudo apt install -y tor obfs4proxy nftables python3-pip python3-venv \
+  libgl1 libegl1 libxkbcommon0 libdbus-1-3 libfontconfig1 fonts-dejavu-core
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python3 main.py
 ```
 
-Uses the **system Tor** — no embedded binary on Linux. Firewall kill-switch
-and system proxy on Linux are under construction (see root README).
+Uses the **system Tor** — no embedded binary on Linux. The kill-switch uses
+nftables and the system proxy needs GNOME (limits in the root README).
 
 ## Layout
 
