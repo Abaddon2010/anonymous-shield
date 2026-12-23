@@ -24,20 +24,48 @@ No Python install needed: PyQt6, Tor and transports ship embedded.
 
 ## 🎭 How it works
 
+Normally, every site you open sees your IP address, which points to your
+internet provider and approximate location. Tor passes your traffic through
+three computers around the world, so the site sees the last one's address
+instead of yours.
+
 ```mermaid
 flowchart LR
-    YOU[🧑 You + your apps] --> APP[🧅 Anonymous Shield]
-    APP -->|direct or<br/>🌉 bridges<br/>obfs4 · snowflake · webtunnel| TOR{{Tor network<br/>guard → middle → exit}}
-    TOR --> NET[🌍 Internet<br/>sees only the exit IP]
-    APP -.->|🛡 kill-switch| FW[🧱 Firewall<br/>blocks everything<br/>outside Tor]
-    APP -.->|🔌 SOCKS 127.0.0.1| BROWSERS[🌐 Browser / apps<br/>via Tor]
+    APPS["🧑 Your browser<br/>and apps"] -->|"sent through Tor"| APP["🧅 Anonymous<br/>Shield"]
+    APP --> TOR["🔀 Tor network<br/>3 relays"]
+    TOR --> NET["🌍 Websites<br/>see Tor's IP,<br/>not yours"]
+    APPS -.->|"tries to skip Tor"| FW["🧱 Kill-switch on:<br/>blocked"]
 ```
 
-1. You click **Connect** 🧅 — Tor bootstraps to 100%.
-2. Traffic detours through 3 relays; sites see only the **exit IP**.
-3. Censored network? Pick a **bridge** 🌉 to disguise Tor traffic.
-4. **Kill-switch** 🧱 (optional, needs admin/root) cuts what tries to bypass Tor.
-5. One click to disconnect — proxy + firewall restored automatically.
+### Getting started
+
+1. Click the onion 🧅 and wait for **100%**. Tor is now ready, but your
+   programs are **not using it yet**.
+2. Choose what goes through Tor:
+
+   | You want to protect | What to do | What happens to everything else |
+   |---|---|---|
+   | **Just one browser** | **Apps** page → **Open with Tor** | Keeps using your normal connection and **real IP** |
+   | **The whole computer** | **Total** page → **Protect the whole computer** (needs admin/root) | Programs that can't use Tor are **blocked** |
+
+3. When you're done, click the onion again. The app restores your previous
+   proxy and firewall settings.
+
+### Good to know
+
+- **Kill-switch** 🧱 is the firewall block that stops programs from going
+  around Tor. **Protect the whole computer** turns it on for you.
+- **Internet stopped working?** If Tor drops while the kill-switch is on, your
+  internet stays blocked on purpose, so your real IP doesn't leak. Wait for Tor
+  to come back, or click **Restore internet** on the **Diagnostics** page.
+- **Tor blocked on your network?** Turn on a **bridge** 🌉, which disguises
+  your Tor connection. With the kill-switch on, use **obfs4**: snowflake and
+  webtunnel don't work with it.
+- **Apps like Discord and Telegram** may ignore Tor and show your real IP
+  unless the kill-switch is on.
+- **On Windows, the kill-switch has a gap:** programs that already have their
+  own firewall permission can still get out. See
+  [Leak protection](#-leak-protection).
 
 ## 🧪 Experimental — help wanted
 
