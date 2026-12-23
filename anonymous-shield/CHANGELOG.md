@@ -1,102 +1,112 @@
 # Changelog — Anonymous Shield
 
-## [1.9.0] — 2026-12-23 — Proteção que falha fechada
+## [1.9.0] — 2026-12-23 — Protection that fails closed
 
-### Corrigido — proteção
-- Kill-switch passa a acionar o firewall (antes só salvava a opção).
-- Windows: bloqueio pela ação padrão de saída; "BlockAll" derrubava o próprio
-  Tor e nunca era apagada. A política anterior é salva e restaurada.
-- Windows: a proteção ligava só em pastas sem nome curto (`NOME~1`); no app
-  instalado, o firewall recusava o caminho do Tor.
-- Falha ou queda do Tor não remove mais proxy/firewall; a tela mostra só o que
-  o sistema confirma e avisa se algo for desfeito por fora.
-- Fechar uma segunda janela não derruba a proteção da primeira.
-- Fechar o app conectado não deixa mais um aviso falso de queda do Tor na tela.
-- Linux: `gsettings` corrigido; bloqueio reconhecido sem root; guardas reais do
-  Tor liberados; conexões diretas já abertas também são cortadas.
+### Fixed — protection
+- The kill-switch now actually engages the firewall (it used to only save the
+  setting).
+- Windows: blocking now uses the default outbound action; "BlockAll" took down
+  Tor itself and was never deleted. The previous policy is saved and restored.
+- Windows: protection only turned on in folders without a short name (`NOME~1`);
+  in the installed app, the firewall rejected the path to Tor.
+- A Tor failure or drop no longer removes the proxy/firewall; the screen shows
+  only what the system confirms and warns if something is undone from outside.
+- Closing a second window doesn't take down the first one's protection.
+- Closing the app while connected no longer leaves a false "Tor dropped" warning
+  on the screen.
+- Linux: `gsettings` fixed; blocking recognized without root; Tor's real guards
+  allowed; direct connections that were already open are also cut.
 
-### Corrigido — contas
-- Trocar a senha não tranca mais o perfil (perfis já trancados abrem com a
-  senha NOVA). Senha de coação configurável. Excluir perfil apaga o cofre.
-- Cofre e configuração gravados de forma atômica.
+### Fixed — accounts
+- Changing the password no longer locks you out of the profile (profiles already
+  locked open with the NEW password). Duress password can be configured. Deleting
+  a profile erases its vault.
+- Vault and settings are written atomically.
 
-### Corrigido — rota e vazamentos
-- "Olhos" 5/9/14: sintaxe aceita pelo Tor. Proxy intermediário com senha.
-- Pontes webtunnel/snowflake e linhas com prefixo `Bridge` ganham transporte.
-- Ponte ou proxy inválido não vira mais conexão direta.
-- Download de atualização e scanner via Tor não saem mais por fora.
-- Windows: HTTPS do sistema vai por HTTPTunnelPort (DNS resolvido pelo Tor).
-- Confirmação ao abrir apps que podem ignorar o Tor.
-- "Apagar dados do Tor", verificar status, DNSCrypt e scanner voltam a funcionar.
+### Fixed — routing and leaks
+- 5/9/14 "Eyes": syntax accepted by Tor. Upstream proxy with password.
+- webtunnel/snowflake bridges and lines prefixed with `Bridge` now get a transport.
+- An invalid bridge or proxy no longer turns into a direct connection.
+- Update downloads and the scanner via Tor no longer go outside Tor.
+- Windows: system HTTPS goes through HTTPTunnelPort (DNS resolved by Tor).
+- Confirmation when opening apps that may ignore Tor.
+- "Clear Tor data", check status, DNSCrypt and the scanner work again.
 
 ### Interface
-- Menu lateral redesenhado: ícones de linha, rótulos alinhados, barra de rolagem
-  fina e foco do teclado visível. Todas as páginas cabem em janelas menores.
-- O modo Organizar mostra alças e onde o item vai entrar.
+- Redesigned side menu: line icons, aligned labels, thin scrollbar and visible
+  keyboard focus. All pages fit in smaller windows.
+- Organize mode shows handles and where the item will land.
 
-### Atualizado
-- **Tor embutido 0.4.9.12 → 0.4.9.18** (Expert Bundle 16.0.4, assinatura oficial
-  conferida), com lyrebird, conjure e GeoIP do mesmo pacote.
+### Updated
+- **Bundled Tor 0.4.9.12 → 0.4.9.18** (Expert Bundle 16.0.4, official signature
+  verified), with lyrebird, conjure and GeoIP from the same package.
 
 ### CI
-- Testes em Windows real (inclusive o firewall), release só com testes verdes,
-  `SHA256SUMS.txt` publicado, checagem mensal do Tor corrigida.
+- Tests on real Windows (including the firewall), releases only when tests pass,
+  `SHA256SUMS.txt` published, monthly Tor check fixed.
 
-## [1.8.5] — 2026-09-26 — Proteção total sem dessincronia
+## [1.8.5] — 2026-09-26 — Total protection without desync
 
-### Corrigido
-- Firewall só dispara com flag confirmado; rollback desfaz tudo (sem meio-ligado).
-- Linux: kill-switch adiado para após conectar (sem travar o bootstrap).
-- Trava anti-corrida em cliques rápidos no interruptor.
+### Fixed
+- Firewall only fires with a confirmed flag; rollback undoes everything (no
+  half-on state).
+- Linux: kill-switch deferred until after connecting (doesn't stall the bootstrap).
+- Race guard against rapid clicks on the switch.
 
-## [1.8.4] — 2026-09-24 — Correções validadas em campo (Linux)
+## [1.8.4] — 2026-09-24 — Field-validated fixes (Linux)
 
-### Corrigido
-- Kill-switch Linux: fallback sem pkexec, sintaxe nft, tabela idempotente.
-- `get_proxy` sem GNOME degrada em vez de quebrar; teste sem locale fixo.
-- Rota sem contradição; KPIs em padrão PT; placeholder PT por plataforma.
-- Rollback total da proteção total (sem estado meio-ligado).
-- Dicas na sidebar; detecção de apps/navegadores no Linux; exe −27 MB.
+### Fixed
+- Linux kill-switch: fallback without pkexec, nft syntax, idempotent table.
+- `get_proxy` without GNOME degrades instead of breaking; test without a fixed
+  locale.
+- Route without contradictions; KPIs in standard PT wording; per-platform PT
+  placeholder.
+- Full rollback of total protection (no half-on state).
+- Sidebar tooltips; app/browser detection on Linux; exe −27 MB.
 
-## [1.8.3] — 2026-09-24 — Coação, Furtivo, Linux completo, auditoria
+## [1.8.3] — 2026-09-24 — Duress, Stealth, full Linux, audit
 
-### Adicionado
-- 🔑 Senha de coação: senha falsa que apaga o perfil e abre convidado vazio.
-- 🥷 Modo Furtivo (1 clique): VPN + obfs4 + nunca-armazenar-logs.
-- 📊 Teste de rede com cards gráficos (DNS/TCP/HTTP + latência).
-- 🔒 Repositório de update travado no oficial (campo só-leitura + auto-reversão).
-- ✉✈ Pontes alternativas: pedir por e-mail (BridgeDB) e Telegram (@GetBridgesBot).
-- 🐧 Linux: Tor/PTs do sistema, kill-switch nftables, proxy GNOME, `.deb` + CI.
-- ⓘ Página Sobre com licenças integrais (Apache-2.0/GPL-3.0 próprias + terceiros).
-- 🚫 Nunca armazenar logs; validação estrita de bridges; dicas na sidebar.
-- Auditoria: OpenVPN sem arquivo (management), torrc defensivo, forense
-  sanitizada, pin SHA-256 do tor.exe, checagem mensal do Tor estável.
-- Otimização: −27 MB no exe (fora tar-fonte e tor-gencert), tick sem reparse.
+### Added
+- 🔑 Duress password: fake password that erases the profile and opens an empty
+  guest session.
+- 🥷 Stealth mode (1 click): VPN + obfs4 + never-store-logs.
+- 📊 Network test with graphical cards (DNS/TCP/HTTP + latency).
+- 🔒 Update repository locked to the official one (read-only field + auto-revert).
+- ✉✈ Alternative bridges: request by email (BridgeDB) and Telegram (@GetBridgesBot).
+- 🐧 Linux: system Tor/PTs, nftables kill-switch, GNOME proxy, `.deb` + CI.
+- ⓘ About page with full licenses (own Apache-2.0/GPL-3.0 + third-party).
+- 🚫 Never store logs; strict bridge validation; sidebar tooltips.
+- Audit: OpenVPN without a file (management), defensive torrc, sanitized
+  forensics, SHA-256 pin for tor.exe, monthly check of stable Tor.
+- Optimization: −27 MB in the exe (source tar and tor-gencert removed), tick
+  without reparsing.
 
-### Corrigido
-- Rota sem contradição; KPIs em padrão PT; placeholder PT por plataforma;
-  detecção de apps/navegadores no Linux; `get_proxy` sem GNOME não quebra.
+### Fixed
+- Route without contradictions; KPIs in standard PT wording; per-platform PT
+  placeholder; app/browser detection on Linux; `get_proxy` without GNOME doesn't
+  break.
 
-## [1.8.2] — 2026-09-23 — Bridges confiáveis + Furtivo + Linux completo
+## [1.8.2] — 2026-09-23 — Reliable bridges + Stealth + full Linux
 
-### Verificado
-- **Tor embutido 0.4.9.12 = stable oficial** (conferido em 2026-09-23 em
-  torproject.org/download/tor; Expert Bundle 15.0.23). Checagem mensal
-  automática via Actions (`tor-check.yml` vs `vendor/TOR_VERSION`).
+### Verified
+- **Bundled Tor 0.4.9.12 = official stable** (checked on 2026-09-23 at
+  torproject.org/download/tor; Expert Bundle 15.0.23). Automatic monthly
+  check via Actions (`tor-check.yml` vs `vendor/TOR_VERSION`).
 
-### Adicionado
-- 🥷 Modo Furtivo (1 clique): VPN + obfs4 + nunca-armazenar-logs contra a provedora.
-- 🐧 Linux fase 2+3: kill-switch nftables, proxy GNOME, `.deb` + CI Ubuntu.
-- ⓘ Página Sobre com licenças integrais (inclui Apache-2.0/GPL-3.0 próprias).
-- 🚫 Nunca armazenar logs (torrc sem arquivo, forense só em RAM).
-- Validação de bridges no Aplicar (rejeita linha quebrada/inválida com aviso)
-  + bloqueio de preset snowflake/webtunnel sem binário + aviso de Tor desligado.
-- Auto-cola do clipboard na página Pontes; dicas nos itens da sidebar.
-- Update no Linux exige checksum publicado (sem Authenticode lá).
+### Added
+- 🥷 Stealth mode (1 click): VPN + obfs4 + never-store-logs against the ISP.
+- 🐧 Linux phase 2+3: nftables kill-switch, GNOME proxy, `.deb` + Ubuntu CI.
+- ⓘ About page with full licenses (includes own Apache-2.0/GPL-3.0).
+- 🚫 Never store logs (torrc without a file, forensics in RAM only).
+- Bridge validation on Apply (rejects broken/invalid lines with a warning)
+  + snowflake/webtunnel preset blocked without its binary + Tor-is-off warning.
+- Auto-paste from the clipboard on the Bridges page; tooltips on sidebar items.
+- Updating on Linux requires a published checksum (no Authenticode there).
 
-### Corrigido
-- Rota sem contradição ("Pontes: N bridge(s)" em vez de "direto + bridges").
-- KPIs em padrão PT (Desligado/Parado/Ativo).
+### Fixed
+- Route without contradictions ("Bridges: N bridge(s)" instead of "direct +
+  bridges").
+- KPIs in standard PT wording (Desligado/Parado/Ativo).
 
 ## [1.8.0] — 2026-09-21 — Renamed to Anonymous Shield
 
