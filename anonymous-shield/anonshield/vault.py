@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import secrets
+import time
 
 ITERS = 600_000
 SALT_LEN = 16
@@ -54,15 +55,43 @@ def has_plaintext(config_dir: str) -> bool:
     return os.path.exists(_plain_path(config_dir))
 
 
+def atomic_write(path: str, text: str) -> None:
+    """Grava em temporário + fsync + replace: queda no meio não corrompe."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:  # antivírus/indexador no Windows
+                if attempt == 4:
+                    raise
+                time.sleep(0.2)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def _parse_kdf(meta: dict) -> tuple[bytes, int]:
+    salt = base64.b64decode(meta["salt"])
+    iters = int(meta.get("iters", ITERS))
+    if len(salt) != SALT_LEN or iters < 100_000:
+        raise VaultError("meta")
+    return salt, iters
+
+
 def _load_meta(config_dir: str) -> tuple[bytes, int]:
     try:
         with open(_meta_path(config_dir), encoding="utf-8") as f:
             meta = json.load(f)
-        salt = base64.b64decode(meta["salt"])
-        iters = int(meta.get("iters", ITERS))
-        if len(salt) != SALT_LEN or iters < 100_000:
-            raise VaultError("meta")
-        return salt, iters
+        return _parse_kdf(meta)
     except (OSError, ValueError, KeyError) as e:
         raise VaultError(f"vault.meta: {e}")
 
@@ -72,14 +101,16 @@ def encrypt_obj(obj: dict, password: str, config_dir: str) -> None:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     salt = secrets.token_bytes(SALT_LEN)
-    key = _derive(password, salt)
+    key = _derive(password, salt, ITERS)
     nonce = secrets.token_bytes(NONCE_LEN)
     ct = AESGCM(key).encrypt(nonce, json.dumps(obj, ensure_ascii=False).encode("utf-8"), None)
-    blob = {"nonce": base64.b64encode(nonce).decode(), "ct": base64.b64encode(ct).decode()}
-    with open(_enc_path(config_dir), "w", encoding="utf-8") as f:
-        json.dump(blob, f)
-    with open(_meta_path(config_dir), "w", encoding="utf-8") as f:
-        json.dump({"salt": base64.b64encode(salt).decode(), "iters": ITERS}, f)
+    kdf = {"salt": base64.b64encode(salt).decode(), "iters": ITERS}
+    # O salt vai junto do texto cifrado: um único replace atômico troca os
+    # dois. vault.meta continua sendo escrito só p/ versões antigas do app.
+    blob = {"nonce": base64.b64encode(nonce).decode(),
+            "ct": base64.b64encode(ct).decode(), **kdf}
+    atomic_write(_enc_path(config_dir), json.dumps(blob))
+    atomic_write(_meta_path(config_dir), json.dumps(kdf))
     # Some a plaintext se existir (apaga de verdade).
     shred(_plain_path(config_dir))
     # Limpa chaves da memória (best-effort).
@@ -91,12 +122,13 @@ def decrypt_obj(password: str, config_dir: str) -> dict:
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-    salt, iters = _load_meta(config_dir)
     try:
         with open(_enc_path(config_dir), encoding="utf-8") as f:
             blob = json.load(f)
         nonce = base64.b64decode(blob["nonce"])
         ct = base64.b64decode(blob["ct"])
+        # Cofres antigos não têm o salt no blob: cai p/ vault.meta.
+        salt, iters = _parse_kdf(blob) if "salt" in blob else _load_meta(config_dir)
     except (OSError, ValueError, KeyError) as e:
         raise VaultError(f"config.enc: {e}")
     key = _derive(password, salt, iters)

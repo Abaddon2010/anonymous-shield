@@ -31,6 +31,8 @@ EOF
 cp -r anonymous-shield/main.py anonymous-shield/anonshield "$STAGE/opt/anonymous-shield/"
 cp -r anonymous-shield/assets "$STAGE/opt/anonymous-shield/"
 cp -r anonymous-shield/vendor "$STAGE/opt/anonymous-shield/"
+# No Linux o Tor vem do sistema: os .exe do Windows não servem aqui.
+rm -rf "$STAGE/opt/anonymous-shield/vendor/tor"
 cp LICENSE LICENSE-APACHE "$STAGE/opt/anonymous-shield/"
 find "$STAGE/opt/anonymous-shield" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
 

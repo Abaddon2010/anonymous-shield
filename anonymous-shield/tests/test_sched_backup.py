@@ -67,7 +67,7 @@ def test_sched_off_restaura():
     import anonshield.uilogic as _u
     calls = []
     w.disconnect_tor = lambda silent=False: calls.append("off")
-    w.restore_internet = lambda: calls.append("net")
+    w.restore_internet = lambda **k: calls.append("net")
     w._sched_check()
     assert calls == ["off", "net"], calls
 

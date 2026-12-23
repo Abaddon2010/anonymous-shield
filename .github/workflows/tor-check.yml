@@ -18,7 +18,7 @@ jobs:
         run: |
           $pinned = (Get-Content anonymous-shield/vendor/TOR_VERSION).Trim()
           $page = Invoke-WebRequest -Uri "https://www.torproject.org/download/tor/" -TimeoutSec 60
-          $m = [regex]::Match($page.Content, "tor (\d+\.\d+\.\d+)")
+          $m = [regex]::Match($page.Content, "tor (\d+(?:\.\d+){3})")
           if (-not $m.Success) { throw "nao foi possivel ler a versao oficial (checar manualmente)" }
           $stable = $m.Groups[1].Value
           "bundled=$pinned official=$stable"

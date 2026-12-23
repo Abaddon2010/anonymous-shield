@@ -41,14 +41,22 @@ def test_eyes_exclude():
     assert len(eyes_exclude("fourteen").split(",")) == 14
 
 
-def test_torrc_sem_segredo_e_sanitizado(tmp_path):
+def _fake_pt(d):
+    p = os.path.join(str(d), "lyrebird" + (".exe" if os.name == "nt" else ""))
+    open(p, "w").close()
+    return p
+
+
+def test_torrc_sem_segredo_e_sanitizado(tmp_path, monkeypatch):
     set_data_dir(str(tmp_path))
     from anonshield.torctl import TorWorker
     cfg = AppConfig()
     cfg.upstream_enabled = True
     cfg.upstream_proxy_url = "socks5://userx:s3nh4@10.0.0.1:1080"
     cfg.bridges_enabled = True
-    cfg.bridges = ["obfs4 5.6.7.8:443 XYZ\nSocksPort 127.0.0.1:9999\n", "# x"]
+    monkeypatch.setattr("anonshield.torctl.pt_bin", lambda n: _fake_pt(tmp_path))
+    cfg.bridges = ["obfs4 5.6.7.8:443 " + "A" * 40
+                   + "\nSocksPort 127.0.0.1:9999\n", "# x"]
     cfg.exit_mode = "nine"
     torrc, _ = TorWorker(cfg).write_torrc()
     txt = open(torrc, encoding="utf-8").read()
@@ -57,7 +65,8 @@ def test_torrc_sem_segredo_e_sanitizado(tmp_path):
     assert "ExcludeExitNodes" in txt and "StrictNodes 1" in txt
     assert "Socks5Proxy 10.0.0.1:1080" in txt
     auth = TorWorker(cfg)._upstream_auth(cfg.upstream_proxy_url)
-    assert auth == [("Socks5Proxy", "userx:s3nh4@10.0.0.1:1080")]
+    assert auth == [("Socks5ProxyUsername", "userx"), ("Socks5ProxyPassword", "s3nh4")]
+    assert "DisableNetwork 1" in txt  # só conecta depois da credencial
 
 
 def test_torrc_never_store_logs(tmp_path):
@@ -85,8 +94,9 @@ def test_linux_nft_script_e_guards():
     assert "meta l4proto tcp" in s  # `tcp` puro é sintaxe inválida no nft
     assert "rm -rf" not in s and "table inet anonshield" in s
     assert "dport 53" not in s  # DNS bloqueado por padrão
-    s2 = _lx.build_nft_script([], [])
-    assert "255.255.255.254" in s2  # placeholder nunca vazio
+    assert "add element" not in _lx.build_nft_script([], [])  # nada liberado
+    # IP privado só passa se o próprio usuário configurou (ponte/proxy).
+    assert _lx.set_linux_guards(["10.0.0.1"], ["10.0.0.2"]) == ["10.0.0.2"]
 
 
 def test_linux_proxy_sem_gsettings():
@@ -217,10 +227,12 @@ def test_net_full_structured():
 def test_duress_ciclo(tmp_path, monkeypatch):
     import anonshield.config as _cfg
     import anonshield.users as _u
-    monkeypatch.setattr(_cfg, "set_data_dir", lambda p: None)
-    monkeypatch.setattr(_cfg, "app_dirs",
+    # Só a raiz é trocada: app_dirs() de verdade, como no app logado.
+    monkeypatch.setattr(_cfg, "root_dirs",
                         lambda: (str(tmp_path), str(tmp_path)))
+    monkeypatch.setattr(_cfg, "_DATA_OVERRIDE", None)
     uid = _u.create_user("vitima", "senha-real-123")
+    _cfg.set_data_dir(_u.user_dir(uid))
     assert not _u.has_duress(uid)
     assert not _u.check_duress(uid, "qualquer-coisa")
     try:
@@ -244,12 +256,13 @@ def test_duress_ciclo(tmp_path, monkeypatch):
     assert _u.duress_wipe(uid) is False
 
 
-def test_torrc_rejeita_bridge_invalida(tmp_path):
+def test_torrc_rejeita_bridge_invalida(tmp_path, monkeypatch):
     set_data_dir(str(tmp_path))
     from anonshield.config import AppConfig as _AC
     from anonshield.torctl import TorWorker
     cfg = _AC()
     cfg.bridges_enabled = True
+    monkeypatch.setattr("anonshield.torctl.pt_bin", lambda n: _fake_pt(tmp_path))
     cfg.bridges = ["obfs4 1.2.3.4:443 " + "B" * 40,
                    "obfs4 1.2.3.4:443 incompleta",
                    "lixo total"]

@@ -91,12 +91,56 @@ jobs:
       - name: Install deps
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libgl1 libegl1 libxkbcommon0 libdbus-1-3 libfontconfig1 fonts-dejavu-core
+          sudo apt-get install -y -qq tor nftables libgl1 libegl1 libxkbcommon0 libdbus-1-3 libfontconfig1 fonts-dejavu-core
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest
+          pip install pytest pyflakes
+      - name: Undefined names (pyflakes)
+        run: |
+          python -m pyflakes main.py anonshield | tee /tmp/flakes.txt || true
+          ! grep -E "undefined name|redefinition" /tmp/flakes.txt
       - name: Fast tests (offscreen, no network)
-        run: python -m pytest tests/test_nav.py tests/test_suite.py tests/test_sched_backup.py -q
+        run: python -m pytest tests -q
+      - name: Kill-switch rules are valid nftables
+        run: |
+          python - <<'PY' > /tmp/kill.nft
+          from anonshield.sysprotect_linux import build_nft_script
+          print(build_nft_script(["1.2.3.4"], ["2606:4700:4700::1111"]))
+          PY
+          sudo nft -c -f /tmp/kill.nft
+
+  # Windows de verdade: suíte + kill-switch real (o runner é administrador).
+  test-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: anonymous-shield/requirements.txt
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Fast tests
+        run: python -m pytest tests -q
+      - name: Real firewall kill-switch
+        env:
+          ANONSHIELD_FW: "1"
+        run: python -m pytest tests/test_regressao.py -q -k windows_firewall_de_verdade
+      - name: Always restore the runner's firewall
+        if: always()
+        shell: pwsh
+        run: |
+          netsh advfirewall set allprofiles firewallpolicy "blockinbound,allowoutbound"
+          netsh advfirewall firewall delete rule name="AnonShield-BlockAll"
+          exit 0
 
   build-deb:
     runs-on: ubuntu-latest
@@ -119,7 +163,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-windows, build-deb]
+    needs: [build-windows, build-deb, test-linux, test-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -141,6 +185,15 @@ jobs:
           name: AnonymousShield-deb
           path: deb-out
         continue-on-error: true
+      - name: SHA-256 checksums (used by the in-app updater)
+        run: |
+          mkdir -p dist installer-out deb-out
+          for d in dist installer-out deb-out; do
+            (cd "$d" && find . -maxdepth 1 -type f \( -name '*.exe' -o -name '*.deb' \) \
+              -printf '%f\n' | sort | xargs -r sha256sum)
+          done > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          test -s SHA256SUMS.txt
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -148,6 +201,7 @@ jobs:
             dist/AnonymousShield.exe
             installer-out/*.exe
             deb-out/*.deb
+            SHA256SUMS.txt
           body: |
             Anonymous Shield ${{ github.ref_name }} — exe Windows (PyInstaller, onefile).
-            Licença dupla Apache-2.0 / GPL-3.0. SHA-256 publicado nos assets. Ver anonymous-shield/CHANGELOG.md.
+            Licença dupla Apache-2.0 / GPL-3.0. SHA-256 em SHA256SUMS.txt. Ver anonymous-shield/CHANGELOG.md.

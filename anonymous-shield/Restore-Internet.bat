@@ -15,7 +15,10 @@ reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings" /v Pr
 reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings" /v ProxyServer /f >nul 2>&1
 echo       OK - proxy off.
 
-echo [2/2] Deleting firewall kill-switch rules...
+echo [2/2] Removing firewall kill-switch...
+REM Windows default: inbound blocked, outbound allowed.
+netsh advfirewall set allprofiles firewallpolicy blockinbound,allowoutbound >nul 2>&1
+del "%LOCALAPPDATA%\anonshield\Anonymous Shield\fw-prev.json" >nul 2>&1
 netsh advfirewall firewall delete rule name="AnonShield-BlockAll" >nul 2>&1
 netsh advfirewall firewall delete rule name="AnonShield-Allow" >nul 2>&1
 netsh advfirewall firewall delete rule name="TorShield-BlockAll" >nul 2>&1
