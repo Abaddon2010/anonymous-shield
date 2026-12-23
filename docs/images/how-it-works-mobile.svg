@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 700" width="400" height="700" role="img" aria-labelledby="t d">
+<title id="t">How Anonymous Shield works</title>
+<desc id="d">Traffic from your browser and apps goes through Anonymous Shield and three Tor relays, so websites see Tor's IP address instead of yours. When the kill-switch is on, programs that try to skip Tor are blocked.</desc>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0d0b24"/><stop offset="1" stop-color="#0a1020"/></linearGradient>
+  <linearGradient id="onion" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c4b5fd"/><stop offset="1" stop-color="#7c3aed"/></linearGradient>
+  <radialGradient id="glow"><stop offset="0" stop-color="#8b5cf6" stop-opacity=".55"/><stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/></radialGradient>
+  <pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#8b8bd0" opacity=".16"/></pattern>
+</defs>
+<style>
+  text { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Noto Sans", Helvetica, Arial, sans-serif; fill: #b9bbdc; font-size: 15px; text-anchor: middle; }
+  .h { fill: #fff; font-size: 18px; font-weight: 700; }
+  .card { fill: #15143a; stroke: #3b3a78; stroke-width: 1.5; }
+  .tor { fill: #1b1547; stroke: #7c5ce0; stroke-width: 1.5; }
+  .stop { fill: #2a1228; stroke: #f4587a; stroke-width: 1.5; }
+  .ico { fill: none; stroke: #a5b4fc; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+  .rail { fill: none; stroke: #3d3a80; stroke-width: 3; }
+  .flow { fill: none; stroke: #5eead4; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 14 26; animation: go 1.6s linear infinite; }
+  .bad { fill: none; stroke: #f4587a; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 3 9; animation: go2 1.2s linear infinite; }
+  .dead { fill: none; stroke: #6b6b8f; stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 1 9; }
+  .halo { transform-box: fill-box; transform-origin: center; animation: pulse 3.2s ease-in-out infinite; }
+  @keyframes go { to { stroke-dashoffset: -40; } }
+  @keyframes go2 { to { stroke-dashoffset: -24; } }
+  @keyframes pulse { 50% { opacity: .55; transform: scale(.9); } }
+  @media (prefers-reduced-motion: reduce) { .flow, .bad, .halo { animation: none; } }
+</style>
+<rect x="1" y="1" width="398" height="698" rx="20" fill="url(#bg)" stroke="#2e2c62" stroke-width="1.5"/>
+<rect x="1" y="1" width="398" height="698" rx="20" fill="url(#grid)"/>
+<path d="M130 134V169" class="rail"/>
+<path d="M130 134V169" class="flow"/>
+<path d="M130 261V330" class="rail"/>
+<path d="M130 261V330" class="flow"/>
+<path d="M130 520V570" class="rail"/>
+<path d="M130 520V570" class="flow"/>
+<path d="M318 134V330" class="bad"/>
+<path d="M318 520V568" class="dead"/>
+<rect x="20" y="20" width="360" height="114" rx="16" class="card"/>
+<g transform="translate(72 74)" class="ico"><rect x="-21" y="-17" width="42" height="28" rx="4"/><path d="M-29 18H29"/></g>
+<text x="232" y="54" class="h">Your device</text>
+<text x="232" y="77">browser and apps</text>
+<rect x="166.0" y="90" width="132" height="28" rx="14" fill="#fbbf24" fill-opacity=".14" stroke="#fbbf24" stroke-opacity=".6"/>
+<text x="232" y="109.5" style="fill:#fbbf24;font-size:14px;font-weight:600">your real IP</text>
+<circle cx="130" cy="215" r="78" fill="url(#glow)" class="halo"/>
+<circle cx="130" cy="215" r="46" fill="#1b1547" stroke="#a78bfa" stroke-width="2"/>
+<g transform="translate(130 215)"><path d="M0-29C2-18 25-12 25 7C25 20 13 26 0 26S-25 20-25 7C-25-12-2-18 0-29Z" fill="url(#onion)"/><path d="M0-12C-15-4-15 17-5 25M0-12C15-4 15 17 5 25" fill="none" stroke="#2e1065" stroke-opacity=".65" stroke-width="2.5" stroke-linecap="round"/></g>
+<rect x="48" y="276" width="164" height="30" rx="8" fill="#0d0b24"/><text x="130" y="297" class="h">Anonymous Shield</text>
+<rect x="262" y="178" width="112" height="46" rx="8" fill="#0d0b24"/><text x="318" y="196" style="fill:#ff9db1">program</text>
+<text x="318" y="216" style="fill:#ff9db1;font-size:14px">tries to skip Tor</text>
+<rect x="20" y="330" width="220" height="190" rx="16" class="tor"/>
+<text x="130" y="362" class="h">Tor network</text>
+<path d="M65 415L130 400L195 415" class="rail"/>
+<path d="M65 415L130 400L195 415" class="flow"/>
+<circle cx="65" cy="415" r="19" fill="#2e1f74" stroke="#a78bfa" stroke-width="2"/>
+<text x="65" y="421" style="fill:#fff;font-weight:700;font-size:16px">1</text>
+<circle cx="130" cy="400" r="19" fill="#2e1f74" stroke="#a78bfa" stroke-width="2"/>
+<text x="130" y="406" style="fill:#fff;font-weight:700;font-size:16px">2</text>
+<circle cx="195" cy="415" r="19" fill="#2e1f74" stroke="#a78bfa" stroke-width="2"/>
+<text x="195" y="421" style="fill:#fff;font-weight:700;font-size:16px">3</text>
+<text x="130" y="466">3 relays around the</text>
+<text x="130" y="487">world hide where</text>
+<text x="130" y="508">you came from</text>
+<rect x="256" y="330" width="124" height="190" rx="16" class="stop"/>
+<g transform="translate(318 372)" class="ico" style="stroke:#ff8fa6"><path d="M0-21L18-14V0C18 11 10 18 0 22C-10 18-18 11-18 0V-14Z"/><path d="M-6-6L6 6M6-6L-6 6"/></g>
+<text x="318" y="426" class="h">Kill-switch</text>
+<text x="318" y="452" style="fill:#f3c3cf">blocks it when</text>
+<text x="318" y="473" style="fill:#f3c3cf">turned on</text>
+<g transform="translate(318 545)"><circle r="13" fill="#2a1228" stroke="#f4587a" stroke-width="2"/><path d="M-4.5-4.5L4.5 4.5M4.5-4.5L-4.5 4.5" stroke="#ff8fa6" stroke-width="2.5" stroke-linecap="round"/></g>
+<rect x="20" y="570" width="360" height="110" rx="16" class="card"/>
+<g transform="translate(72 625)" class="ico"><circle r="20"/><ellipse rx="8.5" ry="20"/><path d="M-20 0H20"/></g>
+<text x="232" y="604" class="h">Websites</text>
+<text x="232" y="627">see only</text>
+<rect x="177.0" y="640" width="110" height="28" rx="14" fill="#5eead4" fill-opacity=".14" stroke="#5eead4" stroke-opacity=".6"/>
+<text x="232" y="659.5" style="fill:#5eead4;font-size:14px;font-weight:600">Tor's IP</text>
+</svg>
