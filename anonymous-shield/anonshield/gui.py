@@ -26,7 +26,7 @@ from .config import AppConfig, AppEntry, SysProxy, app_dirs
 from .i18n import LANGS, lang_label, t
 from . import sysprotect
 from .torctl import TorThread, TorWorker, wait_port
-from .widgets import OnionWidget, SideItem, SparkWidget, ToggleSwitch
+from .widgets import NavButton, NavScroll, OnionWidget, SideItem, SparkWidget, ToggleSwitch
 
 DASH_SECTIONS = (
     ("sec_main", ("dashboard", "home")),
@@ -44,7 +44,8 @@ QFrame#brand { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #1e1b4
 QLabel#brandLogo { background: rgba(139, 92, 246, 0.22); border: 1px solid #6d5bd0; border-radius: 20px; font-size: 22px; }
 QLabel#brandName { color: white; font-size: 17px; font-weight: 800; }
 QLabel#brandVer { color: #a5b4fc; font-size: 11px; }
-QLabel#navsec { color: #b3a6e3; font-size: 10px; font-weight: bold; letter-spacing: 1px; padding: 10px 6px 2px 6px; }
+QLabel#navsec { color: #9d95cf; font-size: 10px; font-weight: bold; letter-spacing: 1px; padding: 10px 12px 4px 12px; }
+QFrame#navsep { background: #26264a; border: none; }
 /* ── cards ── */
 QFrame#card { background: #151533; border: 1px solid #2b2b55; border-radius: 16px; }
 QFrame#inner { background: #0f0f28; border: 1px solid #26264a; border-radius: 12px; }
@@ -70,9 +71,6 @@ QPushButton#success { background: #10b981; border: none; color: white; font-weig
 QPushButton#success:hover { background: #34d399; }
 QPushButton#danger { background: #3a1620; border: 1px solid #7f2d3d; color: #fca5a5; font-weight: bold; border-radius: 10px; }
 QPushButton#danger:hover { background: #4c1d29; }
-QPushButton#side { border: none; border-left: 3px solid transparent; border-radius: 0 10px 10px 0; text-align: left; padding: 10px 10px 10px 12px; font-size: 13px; color: #b9b9d4; background: transparent; }
-QPushButton#side:hover { background: #3d2f6b; color: white; }
-QPushButton#side:checked { background: #1c1540; color: white; font-weight: 800; border-left: 3px solid #a78bfa; }
 QPushButton#row { border: none; border-bottom: 1px solid #26264a; border-radius: 0; text-align: left; padding: 14px 10px; font-size: 14px; background: transparent; }
 QPushButton#row:hover { background: #1c1c40; }
 QPushButton#row:disabled { color: #55556f; border-bottom: 1px solid #1c1c34; }
@@ -105,7 +103,7 @@ QPushButton#miniDanger:hover { background: #2a1620; }
 QScrollArea { border: none; background: transparent; }
 QAbstractScrollArea { background: transparent; }
 QAbstractScrollArea::viewport { background: transparent; }
-QScrollArea#navscroll { background: #2d2350; border: 1px solid #3d3170; border-radius: 12px; }
+QScrollArea#navscroll { background: transparent; border: none; }
 QWidget#navhost { background: transparent; }
 QScrollArea#pagescroll { background: transparent; border: none; }
 QFrame#hero { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #1e1e42, stop:1 #141430); border: 1px solid #3a3870; border-radius: 18px; }
@@ -132,6 +130,11 @@ QComboBox#langTop QAbstractItemView {
 QScrollBar:vertical { background: transparent; width: 10px; }
 QScrollBar::handle:vertical { background: #34346a; border-radius: 5px; min-height: 30px; }
 QScrollBar::handle:vertical:hover { background: #4c4c92; }
+/* sem isto o estilo nativo pinta o trilho quadriculado e as setas */
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { background: none; border: none; height: 0; }
+QScrollArea#navscroll QScrollBar:vertical { width: 8px; }
+QScrollArea#navscroll QScrollBar::handle:vertical { margin: 0 2px; border-radius: 2px; }
 QCheckBox { spacing: 8px; } QCheckBox::indicator { width: 18px; height: 18px; border-radius: 9px; border: 1px solid #4a4870; background: #1e1e3e; }
 QCheckBox::indicator:checked { background: #10b981; border: 1px solid #10b981; }
 """
@@ -145,7 +148,8 @@ QFrame#brand { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #ede9f
 QLabel#brandLogo { background: #ede9fe; border: 1px solid #a78bfa; border-radius: 20px; font-size: 22px; }
 QLabel#brandName { color: #1e1b4b; font-size: 17px; font-weight: 800; }
 QLabel#brandVer { color: #6d28d9; font-size: 11px; }
-QLabel#navsec { color: #94a3b8; font-size: 10px; font-weight: bold; letter-spacing: 1px; padding: 10px 6px 2px 6px; }
+QLabel#navsec { color: #64748b; font-size: 10px; font-weight: bold; letter-spacing: 1px; padding: 10px 12px 4px 12px; }
+QFrame#navsep { background: #e2e6f0; border: none; }
 QFrame#card { background: #ffffff; border: 1px solid #dbe1ee; border-radius: 16px; }
 QFrame#inner { background: #f4f6fb; border: 1px solid #d5dcea; border-radius: 12px; }
 QFrame#kpi { background: #ffffff; border: 1px solid #dbe1ee; border-radius: 16px; }
@@ -170,9 +174,6 @@ QPushButton#accent { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 
 QPushButton#accent:hover { background: #8b5cf6; }
 QPushButton#success { background: #059669; border: none; color: white; font-weight: bold; border-radius: 10px; }
 QPushButton#danger { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; font-weight: bold; border-radius: 10px; }
-QPushButton#side { border: none; border-left: 3px solid transparent; border-radius: 0 10px 10px 0; text-align: left; padding: 10px 10px 10px 12px; font-size: 13px; color: #475569; background: transparent; }
-QPushButton#side:hover { background: #eef2ff; color: #1e1b4b; }
-QPushButton#side:checked { background: #ede9fe; color: #4c1d95; font-weight: 800; border-left: 3px solid #7c3aed; }
 QPushButton#row { border: none; border-bottom: 1px solid #e2e8f0; border-radius: 0; text-align: left; padding: 14px 10px; font-size: 14px; background: transparent; }
 QPushButton#row:hover { background: #f1f5f9; }
 QPushButton#row:disabled { color: #94a3b8; border-bottom: 1px solid #eef2f7; }
@@ -221,6 +222,11 @@ QProgressBar::chunk { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0
 QComboBox { background: #eef2ff; border: 1px solid #d6dbe6; border-radius: 9px; padding: 6px 10px; }
 QScrollBar:vertical { background: transparent; width: 10px; }
 QScrollBar::handle:vertical { background: #cbd5e1; border-radius: 5px; min-height: 30px; }
+/* sem isto o estilo nativo pinta o trilho quadriculado e as setas */
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { background: none; border: none; height: 0; }
+QScrollArea#navscroll QScrollBar:vertical { width: 8px; }
+QScrollArea#navscroll QScrollBar::handle:vertical { margin: 0 2px; border-radius: 2px; }
 QCheckBox { spacing: 8px; } QCheckBox::indicator { width: 18px; height: 18px; border-radius: 9px; border: 1px solid #94a3b8; background: #ffffff; }
 QCheckBox::indicator:checked { background: #059669; border: 1px solid #059669; }
 """
@@ -598,14 +604,14 @@ class MainWindow(QMainWindow):
         self.sidebar.setObjectName("sidebar")
         self.sidebar.setFixedWidth(262)
         side = QVBoxLayout(self.sidebar)
-        side.setContentsMargins(14, 14, 14, 14)
-        side.setSpacing(6)
+        side.setContentsMargins(0, 12, 0, 12)
+        side.setSpacing(4)
 
         # marca
         brand = QFrame()
         brand.setObjectName("brand")
         bl_brand = QHBoxLayout(brand)
-        bl_brand.setContentsMargins(12, 12, 12, 12)
+        bl_brand.setContentsMargins(10, 9, 10, 9)
         bl_brand.setSpacing(10)
         logo = QLabel()
         logo.setObjectName("brandLogo")
@@ -640,47 +646,58 @@ class MainWindow(QMainWindow):
         bt.addWidget(self.lbl_brand)
         bt.addWidget(self.lbl_brand_ver)
         bl_brand.addLayout(bt, 1)
-        side.addWidget(brand)
+        topo = QHBoxLayout()
+        topo.setContentsMargins(12, 0, 12, 0)
+        topo.addWidget(brand)
+        side.addLayout(topo)
 
         # navegação com seções (scroll, reordenável)
-        nav_scroll = QScrollArea()
-        nav_scroll.setObjectName("navscroll")
-        nav_scroll.setWidgetResizable(True)
-        nav_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        nav_scroll.setAutoFillBackground(False)
-        nav_scroll.viewport().setAutoFillBackground(False)
         nav_host = QWidget()
         nav_host.setObjectName("navhost")
         self.nav_lay = QVBoxLayout(nav_host)
-        self.nav_lay.setContentsMargins(0, 4, 0, 4)
-        self.nav_lay.setSpacing(2)
+        self.nav_lay.setSpacing(1)
         self.side_group = QButtonGroup(self)
         self.side_group.setExclusive(True)
         self.side_btns: dict[str, QPushButton] = {}
         self.nav_section_labels: dict[str, QLabel] = {}
         self._nav_edit = False
         self._rebuild_nav()
-        nav_scroll.setWidget(nav_host)
-        side.addWidget(nav_scroll, 1)
+        self.nav_scroll = NavScroll(nav_host)
+        lista = QHBoxLayout()
+        lista.setContentsMargins(12, 0, 0, 0)
+        lista.addWidget(self.nav_scroll)
+        side.addLayout(lista, 1)
 
+        # rodapé: organizar (+ restaurar, só nesse modo) / tema + sair
+        rodape = QVBoxLayout()
+        rodape.setContentsMargins(12, 0, 12, 0)
+        rodape.setSpacing(4)
+        sep = QFrame()
+        sep.setObjectName("navsep")
+        sep.setFixedHeight(1)
+        rodape.addWidget(sep)
         navrow = QHBoxLayout()
-        navrow.setSpacing(6)
-        self.btn_nav_edit = _mkbtn("", "side")
+        navrow.setSpacing(4)
+        self.btn_nav_edit = NavButton("organizar")
         self.btn_nav_edit.setCheckable(True)
         self.btn_nav_edit.clicked.connect(self._nav_toggle_edit)
         navrow.addWidget(self.btn_nav_edit, 1)
-        self.btn_nav_reset = _mkbtn("↺", "side")
-        self.btn_nav_reset.setFixedWidth(44)
+        self.btn_nav_reset = NavButton("restaurar")
+        self.btn_nav_reset.setFixedWidth(36)
         self.btn_nav_reset.clicked.connect(self._nav_reset)
+        self.btn_nav_reset.hide()
         navrow.addWidget(self.btn_nav_reset)
-        side.addLayout(navrow)
-
-        self.btn_theme = _mkbtn("", "side")
+        rodape.addLayout(navrow)
+        fimrow = QHBoxLayout()
+        fimrow.setSpacing(4)
+        self.btn_theme = NavButton("claro")
         self.btn_theme.clicked.connect(self._toggle_theme)
-        side.addWidget(self.btn_theme)
-        self.btn_quit = _mkbtn("", "danger")
+        fimrow.addWidget(self.btn_theme, 1)
+        self.btn_quit = NavButton("sair", perigo=True)
         self.btn_quit.clicked.connect(self.close)
-        side.addWidget(self.btn_quit)
+        fimrow.addWidget(self.btn_quit, 1)
+        rodape.addLayout(fimrow)
+        side.addLayout(rodape)
         root.addWidget(self.sidebar)
 
         # ===== Coluna principal =====
@@ -758,6 +775,8 @@ class MainWindow(QMainWindow):
         self.log_lines: list[str] = []
         self.refresh_texts()
         self._goto("dashboard")
+        # foco inicial sem o anel de teclado (senão o Qt simula um Tab ao abrir)
+        self.side_btns["dashboard"].setFocus(Qt.FocusReason.OtherFocusReason)
         self._refresh_status()
 
     def showEvent(self, event) -> None:  # noqa: N802
@@ -798,7 +817,10 @@ class MainWindow(QMainWindow):
         while lay.count():
             item = lay.takeAt(0)
             w = item.widget()
+            if isinstance(w, SideItem):
+                self.side_group.removeButton(w)
             if w:
+                w.hide()
                 w.deleteLater()
         self.side_btns = {}
         self.nav_section_labels = {}
@@ -808,19 +830,39 @@ class MainWindow(QMainWindow):
                 cur_sec = sec
                 sec_lbl = QLabel(sec)
                 sec_lbl.setObjectName("navsec")
+                sec_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignAbsolute
+                                     | Qt.AlignmentFlag.AlignVCenter)
                 self.nav_section_labels[sec] = sec_lbl
                 lay.addWidget(sec_lbl)
             b = SideItem(pid)
-            b.setObjectName("side")
-            b.setCheckable(True)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.set_tema(self.cfg.theme)
             b.set_draggable(self._nav_edit)
             b.clicked.connect(lambda _=False, p=pid: self._goto(p))
             b.moved.connect(self._nav_move)
             self.side_group.addButton(b)
+            b.setChecked(pid == getattr(self, "_current_page", None))
             self.side_btns[pid] = b
             lay.addWidget(b)
         lay.addStretch(1)
+        self._nav_tab_order()
+
+    def _nav_tab_order(self) -> None:
+        """Botões recriados iriam para o fim do Tab: recoloca antes do rodapé."""
+        scr = getattr(self, "nav_scroll", None)
+        if scr is None:
+            return  # primeira montagem: a ordem de criação já serve
+        # setTabOrder ignora widgets sem foco; a lista só serve de âncora aqui
+        scr.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        ant = scr
+        for b in self.side_btns.values():
+            QWidget.setTabOrder(ant, b)
+            ant = b
+        scr.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+    def _nav_apply_theme(self) -> None:
+        for b in (*self.side_btns.values(), self.btn_nav_edit, self.btn_nav_reset,
+                  self.btn_theme, self.btn_quit):
+            b.set_tema(self.cfg.theme)
 
     def _nav_toggle_edit(self) -> None:
         self._nav_edit = not self._nav_edit
