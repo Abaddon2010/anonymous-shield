@@ -1,14 +1,17 @@
 # Changelog — Anonymous Shield
 
-## [Não lançado] — Proteção que falha fechada
+## [1.9.0] — 2026-12-23 — Proteção que falha fechada
 
 ### Corrigido — proteção
 - Kill-switch passa a acionar o firewall (antes só salvava a opção).
 - Windows: bloqueio pela ação padrão de saída; "BlockAll" derrubava o próprio
   Tor e nunca era apagada. A política anterior é salva e restaurada.
+- Windows: a proteção ligava só em pastas sem nome curto (`NOME~1`); no app
+  instalado, o firewall recusava o caminho do Tor.
 - Falha ou queda do Tor não remove mais proxy/firewall; a tela mostra só o que
   o sistema confirma e avisa se algo for desfeito por fora.
 - Fechar uma segunda janela não derruba a proteção da primeira.
+- Fechar o app conectado não deixa mais um aviso falso de queda do Tor na tela.
 - Linux: `gsettings` corrigido; bloqueio reconhecido sem root; guardas reais do
   Tor liberados; conexões diretas já abertas também são cortadas.
 
@@ -25,6 +28,11 @@
 - Windows: HTTPS do sistema vai por HTTPTunnelPort (DNS resolvido pelo Tor).
 - Confirmação ao abrir apps que podem ignorar o Tor.
 - "Apagar dados do Tor", verificar status, DNSCrypt e scanner voltam a funcionar.
+
+### Interface
+- Menu lateral redesenhado: ícones de linha, rótulos alinhados, barra de rolagem
+  fina e foco do teclado visível. Todas as páginas cabem em janelas menores.
+- O modo Organizar mostra alças e onde o item vai entrar.
 
 ### Atualizado
 - **Tor embutido 0.4.9.12 → 0.4.9.18** (Expert Bundle 16.0.4, assinatura oficial

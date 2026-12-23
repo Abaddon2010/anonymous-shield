@@ -353,8 +353,10 @@ def firewall_block(extra_allow: str = "") -> None:
     import json
     import sys as _sys
     from . import vault as _vault
-    exe = os.path.abspath(_sys.executable)
-    allows = [exe] + [e.strip() for e in (extra_allow or "").split(";") if e.strip()]
+    # O netsh recusa nomes curtos 8.3 (C:\Users\JOAODA~1\...), comuns na pasta
+    # temporária de onde o .exe roda: realpath devolve o caminho completo.
+    allows = [os.path.realpath(e.strip())
+              for e in [_sys.executable, *(extra_allow or "").split(";")] if e.strip()]
     if any('"' in a for a in allows):
         raise RuntimeError("bad exe path")
     profiles = _fw_profiles()
