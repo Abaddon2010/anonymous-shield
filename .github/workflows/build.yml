@@ -167,7 +167,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    defaults:
+      run:
+        working-directory: ${{ github.workspace }}
     steps:
+      - uses: actions/checkout@v4
+      - name: Release notes match the tag
+        run: |
+          grep -qF "Setup-${GITHUB_REF_NAME#v}.exe" packaging/RELEASE_NOTES.md
+          grep -qF "\"${GITHUB_REF_NAME#v}\"" anonymous-shield/anonshield/__init__.py
       - name: Download exe
         uses: actions/download-artifact@v4
         with:
@@ -202,6 +210,4 @@ jobs:
             installer-out/*.exe
             deb-out/*.deb
             SHA256SUMS.txt
-          body: |
-            Anonymous Shield ${{ github.ref_name }} — exe Windows (PyInstaller, onefile).
-            Licença dupla Apache-2.0 / GPL-3.0. SHA-256 em SHA256SUMS.txt. Ver anonymous-shield/CHANGELOG.md.
+          body_path: packaging/RELEASE_NOTES.md

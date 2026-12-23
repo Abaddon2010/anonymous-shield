@@ -1,6 +1,6 @@
 # Changelog — Anonymous Shield
 
-## [Não lançado] — Proteção que falha fechada
+## [1.9.0] — 2026-12-23 — Proteção que falha fechada
 
 ### Corrigido — proteção
 - Kill-switch passa a acionar o firewall (antes só salvava a opção).
