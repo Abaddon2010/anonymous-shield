@@ -6,6 +6,8 @@
 - Kill-switch passa a acionar o firewall (antes só salvava a opção).
 - Windows: bloqueio pela ação padrão de saída; "BlockAll" derrubava o próprio
   Tor e nunca era apagada. A política anterior é salva e restaurada.
+- Windows: a proteção ligava só em pastas sem nome curto (`NOME~1`); no app
+  instalado, o firewall recusava o caminho do Tor.
 - Falha ou queda do Tor não remove mais proxy/firewall; a tela mostra só o que
   o sistema confirma e avisa se algo for desfeito por fora.
 - Fechar uma segunda janela não derruba a proteção da primeira.

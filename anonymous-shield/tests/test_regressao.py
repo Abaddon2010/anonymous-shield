@@ -235,6 +235,27 @@ def test_windows_firewall_de_verdade():
     assert curl()
 
 
+@pytest.mark.skipif(os.environ.get("ANONSHIELD_FW") != "1" or os.name != "nt",
+                    reason="mexe no firewall real: só no CI Windows (ANONSHIELD_FW=1)")
+def test_windows_firewall_de_verdade_aceita_caminho_curto(tmp_path):
+    """O .exe instalado roda de C:\\Users\\NOME~1\\...: o netsh recusava e a
+    proteção total nunca ligava."""
+    import ctypes
+    exe = tmp_path / "pasta com nome comprido" / "programa.exe"
+    exe.parent.mkdir()
+    shutil.copy(torctl.tor_bin(), exe)
+    buf = ctypes.create_unicode_buffer(1024)
+    assert ctypes.windll.kernel32.GetShortPathNameW(str(exe), buf, 1024)
+    if "~" not in buf.value:
+        pytest.skip("disco sem nomes curtos 8.3")
+    try:
+        sysprotect.firewall_block(buf.value)
+        assert sysprotect.firewall_active()
+    finally:
+        sysprotect.firewall_unblock()
+    assert not sysprotect.firewall_active()
+
+
 # ---------- interface: só mostra o que está valendo ----------
 
 class Sistema:
