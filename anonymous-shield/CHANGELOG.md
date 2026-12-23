@@ -26,6 +26,10 @@
 - Confirmação ao abrir apps que podem ignorar o Tor.
 - "Apagar dados do Tor", verificar status, DNSCrypt e scanner voltam a funcionar.
 
+### Atualizado
+- **Tor embutido 0.4.9.12 → 0.4.9.18** (Expert Bundle 16.0.4, assinatura oficial
+  conferida), com lyrebird, conjure e GeoIP do mesmo pacote.
+
 ### CI
 - Testes em Windows real (inclusive o firewall), release só com testes verdes,
   `SHA256SUMS.txt` publicado, checagem mensal do Tor corrigida.

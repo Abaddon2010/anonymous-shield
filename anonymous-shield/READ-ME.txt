@@ -1,7 +1,7 @@
 Anonymous Shield — portable package (Windows 64-bit)
 ============================================
 No install, no Python needed: everything ships inside the .exe
-(PyQt6, Tor 0.4.9.12, obfs4/conjure bridges, nmap scanner if installed).
+(PyQt6, Tor 0.4.9.18, obfs4/conjure bridges, nmap scanner if installed).
 
 HOW TO USE
 1. Extract the folder anywhere (or run from here).

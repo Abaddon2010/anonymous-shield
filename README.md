@@ -126,9 +126,10 @@ system packages (Linux). Because an outdated Tor is a real security risk:
 - Check for Tor security releases **every ~2 months** at
   https://www.torproject.org/download/tor/ and
   https://blog.torproject.org/.
-- Windows refresh: replace `anonymous-shield/vendor/tor/` +
-  `vendor/data/geoip*` with the new Expert Bundle, update `tor_ver`
-  expectations, rebuild, tag a release.
+- Windows refresh: check the Expert Bundle's signature (key
+  `EF6E286DDA85EA2A4BA7DE684E2C6E8793298290`), replace `tor/`, `data/` and
+  `docs/` in `anonymous-shield/vendor/`, update `TOR_VERSION` and `TOR_SHA256`
+  (hash of `tor.exe`), rebuild, tag a release.
 - Linux needs nothing (uses distro `tor` via apt).
 - The Update page shows the bundled Tor version (`Tor x.y.z`).
 
